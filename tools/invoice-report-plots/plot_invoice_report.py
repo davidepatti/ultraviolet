@@ -8,6 +8,13 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+
+OPTIONAL_INT_FIELDS = {
+    "attempt_failed_fee_insufficient",
+    "attempt_failed_incorrect_cltv_expiry",
+    "attempt_failed_incorrect_payment_details",
+}
+
 INT_FIELDS = {
     "amt",
     "max_fees",
@@ -31,7 +38,7 @@ INT_FIELDS = {
     "attempt_failed_local_liquidity",
     "attempt_failed_timeout",
     "attempt_failed_unknown",
-}
+} | OPTIONAL_INT_FIELDS
 
 REQUIRED_FIELDS = {
     "hash",
@@ -90,14 +97,18 @@ FILTER_COLORS = {
     "kept_as_candidate": (0.15, 0.58, 0.30),
 }
 
-ATTEMPT_COLORS = {
-    "success_path": (0.15, 0.58, 0.30),
-    "temporary_channel_failure": (0.83, 0.60, 0.12),
-    "expiry_too_soon": (0.75, 0.29, 0.13),
-    "local_liquidity_failure": (0.58, 0.42, 0.16),
-    "timeout": (0.10, 0.31, 0.57),
-    "unknown": (0.55, 0.55, 0.55),
-}
+# Each field contributes its count to the stack. A successful invoice contributes one path.
+ATTEMPT_OUTCOMES = (
+    ("success", "successful path", (0.15, 0.58, 0.30)),
+    ("attempt_failed_temporary_channel", "temporary channel", (0.83, 0.60, 0.12)),
+    ("attempt_failed_expiry_too_soon", "expiry too soon", (0.75, 0.29, 0.13)),
+    ("attempt_failed_local_liquidity", "local liquidity", (0.58, 0.42, 0.16)),
+    ("attempt_failed_timeout", "timeout", (0.10, 0.31, 0.57)),
+    ("attempt_failed_fee_insufficient", "insufficient fee", (0.56, 0.20, 0.20)),
+    ("attempt_failed_incorrect_cltv_expiry", "incorrect CLTV expiry", (0.18, 0.55, 0.60)),
+    ("attempt_failed_incorrect_payment_details", "incorrect payment details", (0.45, 0.25, 0.63)),
+    ("attempt_failed_unknown", "unknown", (0.55, 0.55, 0.55)),
+)
 
 SEARCH_MIX_COLORS = {
     "capacity": (0.83, 0.60, 0.12),
@@ -138,6 +149,9 @@ class InvoiceRecord:
     attempt_failed_timeout: int
     attempt_failed_unknown: int
     success: bool
+    attempt_failed_fee_insufficient: int = 0
+    attempt_failed_incorrect_cltv_expiry: int = 0
+    attempt_failed_incorrect_payment_details: int = 0
 
 
 @dataclass
@@ -850,36 +864,21 @@ def write_attempt_breakdown(groups: list[Group], output_dir: Path, title_prefix:
         "Share of attempted paths",
         [(value, format_percent(value)) for value in [0.0, 0.25, 0.5, 0.75, 1.0]],
     )
-    categories = [
-        "success_path",
-        "temporary_channel_failure",
-        "expiry_too_soon",
-        "local_liquidity_failure",
-        "timeout",
-        "unknown",
-    ]
     bar_width = area.width / max(1, len(groups)) * 0.58
     label_positions: list[tuple[float, str]] = []
     for index, group in enumerate(groups):
-        totals = {
-            "success_path": sum(1 for record in group.records if record.success),
-            "temporary_channel_failure": sum(record.attempt_failed_temporary_channel for record in group.records),
-            "expiry_too_soon": sum(record.attempt_failed_expiry_too_soon for record in group.records),
-            "local_liquidity_failure": sum(record.attempt_failed_local_liquidity for record in group.records),
-            "timeout": sum(record.attempt_failed_timeout for record in group.records),
-            "unknown": sum(record.attempt_failed_unknown for record in group.records),
-        }
         denominator = max(1, sum(record.attempted_paths for record in group.records))
         x_center = area.left + (index + 0.5) / len(groups) * area.width
         label_positions.append((x_center, group.label))
         x_left = x_center - bar_width / 2.0
         current_y = area.bottom
-        for category in categories:
-            height = area.height * (totals[category] / denominator)
+        for field, _, color in ATTEMPT_OUTCOMES:
+            count = sum(getattr(record, field) for record in group.records)
+            height = area.height * (count / denominator)
             if height <= 0:
                 continue
             canvas.set_stroke_color((1.0, 1.0, 1.0))
-            canvas.set_fill_color(ATTEMPT_COLORS[category])
+            canvas.set_fill_color(color)
             canvas.rect(x_left, current_y, bar_width, height, stroke=True, fill=True)
             current_y += height
     rotated_category_labels(canvas, label_positions, area.bottom - 28)
@@ -888,14 +887,7 @@ def write_attempt_breakdown(groups: list[Group], output_dir: Path, title_prefix:
         canvas,
         618,
         392,
-        [
-            ("successful path", ATTEMPT_COLORS["success_path"], True),
-            ("temporary channel", ATTEMPT_COLORS["temporary_channel_failure"], True),
-            ("expiry too soon", ATTEMPT_COLORS["expiry_too_soon"], True),
-            ("local liquidity", ATTEMPT_COLORS["local_liquidity_failure"], True),
-            ("timeout", ATTEMPT_COLORS["timeout"], True),
-            ("unknown", ATTEMPT_COLORS["unknown"], True),
-        ],
+        [(label, color, True) for _, label, color in ATTEMPT_OUTCOMES],
         title="Attempt outcome",
     )
     canvas.save(output_path)

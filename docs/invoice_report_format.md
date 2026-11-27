@@ -49,6 +49,13 @@ This distinction is important because `search_*` counters are **not path counts*
 | `attempt_failed_timeout` | Number of attempted paths irreversibly resolved by CLTV expiry in the shared-channel model. A later route may still succeed; host-stall exceptions are not ordinary timeout outcomes. |
 | `attempt_failed_unknown` | Number of attempted paths that failed for a reason that was not classified explicitly. |
 | `success` | `true` if the invoice was eventually routed successfully, otherwise `false`. |
+| `attempt_failed_fee_insufficient` | Number of attempted paths rejected because the incoming HTLC fee did not cover the forwarding policy. |
+| `attempt_failed_incorrect_cltv_expiry` | Number of attempted paths rejected because the incoming and outgoing CLTV expiries violated the forwarding policy. |
+| `attempt_failed_incorrect_payment_details` | Number of attempted paths rejected with `incorrect_or_unknown_payment_details`. |
+
+The three fields after `success` are appended in current reports. The bundled
+plotter accepts older reports that end at `success` and treats absent counters
+as zero. Historical counts remain in their original categories.
 
 ## Consistency Rules
 
@@ -63,7 +70,7 @@ This distinction is important because `search_*` counters are **not path counts*
 ### Example Row
 
 ```csv
-4b..1d,pk0,pk74,888862,1000,lnd,64,7,9049,36480,8234,15126,4072,7183,0,0,0,7,0,0,0,0,0,0,0,0,false
+4b..1d,pk0,pk74,888862,1000,lnd,64,7,9049,36480,8234,15126,4072,7183,0,0,0,7,0,0,0,0,0,0,0,0,false,0,0,0
 ```
 
 ### How To Read It

@@ -57,7 +57,7 @@ The script generates the following PDF files:
 - `returned_path_filter_breakdown.pdf`
   - stacked bar chart showing how returned paths are consumed by post-search filtering
 - `attempt_result_breakdown.pdf`
-  - stacked bar chart showing attempted-path outcomes
+  - stacked bar chart showing attempted-path outcomes, including insufficient fee, incorrect CLTV expiry and incorrect payment details
 - `search_exclusion_mix.pdf`
   - stacked bar chart of search pruning composition
 - `amount_vs_search_expanded_edges.pdf`
@@ -66,6 +66,10 @@ The script generates the following PDF files:
   - compact textual summary useful for captions or table building
 
 ## Grouping Rules
+
+You can pass older and newer reports in the same command. The three new failure
+columns are optional for plotting. Older reports show zero for these categories
+and keep the counts they originally reported under `attempt_failed_unknown`.
 
 The plotting script groups rows automatically:
 
@@ -81,3 +85,6 @@ The plotting script groups rows automatically:
   - search stage
   - sender-side filtering stage
   - actual HTLC attempt stage
+
+Run the plotting regression tests from the repository root with
+`python3 -B -m unittest discover -s tools/invoice-report-plots`.

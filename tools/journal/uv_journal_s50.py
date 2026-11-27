@@ -184,4 +184,3 @@ def validate_trajectory(directory, expected_source, expected_request):
     return {'status': 'passed', 'nodes': len(nodes), 'channels': len(channels), 'checkpoints': len(expected_names),
             'requested': total, 'successful': total_success, 'failed': total-total_success,
             'public_fingerprint': fingerprint, 'source_tree_sha256': source['source_tree_sha256'], 'channel_changes': channel_changes}
-
