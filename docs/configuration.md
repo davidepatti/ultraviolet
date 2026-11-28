@@ -116,22 +116,9 @@ The built-in template defines `small`, `medium`, `hub`, and `default`. The `defa
 | `min_channels`, `max_channels` | Range for the target number of channel openings. |
 | `min_channel_size`, `max_channel_size` | Bounds for sampled channel sizes. |
 | `median_channel_size`, `mean_channel_size` | Shape parameters for channel-size sampling. |
-| `min_ppm_fee`, `max_ppm_fee` | Bounds for sampled proportional forwarding fees. |
-| `median_ppm_fee`, `mean_ppm_fee` | Shape parameters for ppm-fee sampling. |
+| `role_<name>` | Probability of a configured operator role conditional on this profile. |
 
-Profile probabilities should be interpreted cumulatively in the order used by `UVConfig`. Avoid assuming that bootstrap profile selection is exactly reproducible in full threaded runs.
-
-## Multivalue Settings
-
-| Property | Meaning |
-| --- | --- |
-| `base_fee_set` | Comma-separated base-fee values, in millisatoshis, sampled when channel policies are created. |
-
-Example:
-
-```properties
-base_fee_set=0,100,1000
-```
+The default scenario includes four operator roles. Each synthetic node draws its forwarding fees from the named policies for its assigned role. To define a new population, include the structural base and declare a role registry, assignment probabilities and behavior. [Configurable payment roles](configurable-payment-roles.md)
 
 ## Practical Scenario Patterns
 

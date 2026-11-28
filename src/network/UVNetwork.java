@@ -176,8 +176,6 @@ public class UVNetwork implements LNetwork {
     public static final String INITIAL_BRANCH_VERSION = "journal-initial-s50-branch-v2";
     public static final String INITIAL_O_BRANCH_VERSION = "journal-initial-o-branch-v1";
     private volatile PaymentRoles paymentRoles;           // Named-role assignments are reconstructed from the saved configuration.
-    private boolean feePoliciesReassigned;                // initial-only, process-local (set after branch restore)
-    private Map<String, Object> feePolicyReceipt;
     private final java.util.concurrent.ConcurrentLinkedQueue<Map<String, Object>> settledRoutes = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private volatile boolean routeLogEnabled;
     private Random random;
@@ -419,7 +417,7 @@ public class UVNetwork implements LNetwork {
 
                 var node = new UVNode(this,"pk"+current_index, createAlias(),funding,profile);
                 node.setLocalRndGenerator(nodeRandom(current_index));
-                if (paymentRoles != null) paymentRoles.assign(node.getPubKey(), profile); // own seed: network RNG untouched
+                paymentRoles.assign(node.getPubKey(), profile); // own seed: network RNG untouched
 
                 synchronized (pubkeys_list) {
                     uvnodes.put(node.getPubKey(),node);
@@ -903,7 +901,7 @@ public class UVNetwork implements LNetwork {
             throw new IllegalArgumentException("Invalid invoice batch/state");
         }
         var roles = paymentRoles;
-        var demand = scheduled == null && fixedSender == null && roles != null && roles.scenario() != null ? roles.demand() : null;
+        var demand = scheduled == null && fixedSender == null && !isImportedObserverView() ? roles.demand() : null;
         synchronized (admission) {
             if (closed || draining || !batchActive.compareAndSet(false, true)) throw new IllegalStateException("Another operation owns the lifecycle");
             batchOwner = Thread.currentThread();
@@ -1011,7 +1009,15 @@ public class UVNetwork implements LNetwork {
     /** Register before starting services; callers cannot mutate the internal registry map. */
     public void registerNode(UVNode node) {
         try (var mutation = beginMutation()) {
-            if (uvnodes.putIfAbsent(node.getPubKey(), node) != null) throw new IllegalArgumentException("Duplicate node");
+            boolean synthetic = !isImportedObserverView();
+            synchronized (uvnodes) {
+                if (uvnodes.containsKey(node.getPubKey())) throw new IllegalArgumentException("Duplicate node");
+                if (synthetic) {
+                    if (paymentRoles == null) paymentRoles = PaymentRoles.fromConfig(uvConfig);
+                    paymentRoles.assign(node.getPubKey(), node.getProfile());
+                }
+                uvnodes.put(node.getPubKey(), node);
+            }
             refreshPubkeyList();
         }
     }
@@ -1619,7 +1625,7 @@ public class UVNetwork implements LNetwork {
         return loadStatus(filename, SnapshotConfigPolicy.RESTORE_SAVED, sourceSha256);
     }
 
-    /** Settled, zero-invoice genuine opening state (no allocation, no fee reassignment): the common
+    /** Settled, zero-invoice genuine opening state with the original balances and fees: the common
      * parent of the O and S50 branches of the traffic-role study. */
     public void saveInitialOBranch(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
@@ -1650,7 +1656,7 @@ public class UVNetwork implements LNetwork {
     private void requireInitialOBranch() {
         validateSettledState();
         if (!isBootstrapCompleted() || getTopologyMode() != TopologyMode.SIMULATED_DISTRIBUTED
-                || !allocationHistoryKnown || exactS50Attempted || exactS50Completed || exactS50Receipt != null || feePoliciesReassigned
+                || !allocationHistoryKnown || exactS50Attempted || exactS50Completed || exactS50Receipt != null
                 || invoiceIdentity != 0 || !issuedIdentities.isEmpty() || !processedInvoices.isEmpty()
                 || lastInvoiceBatch != null || !batchIds.isEmpty() || batchSequence != 0 || scheduledAdmission != null) {
             throw new IllegalStateException("Supported O branch requires a settled genuine opening with zero invoice history");
@@ -1774,10 +1780,9 @@ public class UVNetwork implements LNetwork {
                         loadedStatus.random, loadedStatus.topologyMode.name(), loadedStatus.importedRootNodeGraph, loadedStatus.exactS50Receipt);
                 if (!state.equals(loadedStatus.branchState)) throw new InvalidObjectException("Initial S50 branch state/order fingerprint mismatch");
             }
-            if (loadedStatus.topologyMode == TopologyMode.SIMULATED_DISTRIBUTED
-                    && loadedStatus.config.getEffectiveSettings().containsKey("journal.roles.names")) {
+            if (loadedStatus.topologyMode == TopologyMode.SIMULATED_DISTRIBUTED) {
                 restoredRoles = PaymentRoles.fromConfig(loadedStatus.config);
-                if (restoredRoles != null) for (var node : loadedStatus.nodes.values())
+                for (var node : loadedStatus.nodes.values())
                     restoredRoles.assign(node.getPubKey(), node.getProfile());
             }
         } catch (IOException | ClassNotFoundException | RuntimeException e) {
@@ -1839,7 +1844,7 @@ public class UVNetwork implements LNetwork {
             invoiceIdentity = Math.max(invoiceIdentity, loadedStatus.invoiceIdentity);
             processedInvoices.addAll(loadedStatus.processedInvoices);
             validateSettledState();
-            feePoliciesReassigned = false; feePolicyReceipt = null; settledRoutes.clear();
+            settledRoutes.clear();
             if (expectedBranchSource != null && !(INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion) ? initialOFingerprint() : initialS50Fingerprint()).equals(loadedStatus.branchState)) {
                 throw new IllegalStateException("Bound branch differs after restoration");
             }
@@ -2057,10 +2062,8 @@ public class UVNetwork implements LNetwork {
             Random thread_rng = node.getLocalRndGenerator();
 
             final var profile = node.getProfile();
-            var roleRange = paymentRoles != null && paymentRoles.scenario() != null ? paymentRoles.openings(node) : null;
-            final int max_channels = roleRange == null ? profile.getIntAttribute("max_channels") : roleRange.max();
-            final int min_channels = roleRange == null ? profile.getIntAttribute("min_channels") : roleRange.min();
-            int target_channel_openings = thread_rng.nextInt(max_channels+1-min_channels)+min_channels;
+            var roleRange = paymentRoles.openings(node);
+            int target_channel_openings = thread_rng.nextInt(roleRange.min(), roleRange.max() + 1);
             if (target_channel_openings>uvnodes.size()/2) target_channel_openings = uvnodes.size()/2;
 
             log("BOOTSTRAP: Starting on "+node.getPubKey()+", target channel openings: "+target_channel_openings);
@@ -2096,7 +2099,7 @@ public class UVNetwork implements LNetwork {
                 boolean opened = false;
                 final var roles = paymentRoles;
                 // Role-weighted acceptance thins profile matches; scale retries to keep match counts comparable.
-                int peer_retries = roles == null ? 50 : 50 * roles.retryMultiplier();
+                int peer_retries = 50 * roles.retryMultiplier();
                 var target_profile = uvConfig.selectProfileBy(thread_rng,"hubness");
 
                 // once the channel and target profiles are defined, try to open a channel...
@@ -2122,7 +2125,7 @@ public class UVNetwork implements LNetwork {
                     }
 
                     if (some_node.getProfile().equals(target_profile) && !some_random_key.equals(node.getPubKey())) {
-                        if (roles != null && thread_rng.nextDouble() >= roles.openAcceptance(some_random_key)) continue;
+                        if (thread_rng.nextDouble() >= roles.openAcceptance(some_random_key)) continue;
                         opened = node.openChannel(some_random_key,newChannelSize);
                     }
                 }
@@ -2152,7 +2155,7 @@ public class UVNetwork implements LNetwork {
 
     /** Interactive experiment with the rate and invoice size law declared in the scenario. */
     public void generateRoleInvoiceEvents(int blocks, int maxFees) {
-        if (!isBootstrapCompleted() || paymentRoles == null || paymentRoles.scenario() == null)
+        if (!isBootstrapCompleted() || isImportedObserverView())
             throw new IllegalStateException("Bootstrap a named-role scenario before generating role traffic");
         var scenario = paymentRoles.scenario();
         try {
@@ -2181,98 +2184,6 @@ public class UVNetwork implements LNetwork {
         }
     }
 
-    /* set the channel balances of each node to the level
-     Notice: for each channel only the initiators modify the balance
-     */
-
-    /**
-     * Initial-only directed fee-policy reassignment at a settled, zero-invoice boundary of a restored branch.
-     * Updates both shared channel endpoints and every node's gossip graph in place (routing iteration order
-     * preserved), i.e. instantaneous complete gossip. Not an operational fee update: no message traffic.
-     */
-    public Map<String, Object> reassignInitialFeePolicies(FeePolicyLaw.Spec spec, Map<String, String> roles) {
-        Objects.requireNonNull(spec, "fee spec");
-        lifecycle.lock();
-        try {
-            synchronized (admission) {
-                if (!isPaused() || hasActiveWork() || batchActive.get() || !unsettledState().isEmpty())
-                    throw new IllegalStateException("Fee reassignment requires an already settled pause");
-                if (feePoliciesReassigned || !isBootstrapCompleted() || getTopologyMode() != TopologyMode.SIMULATED_DISTRIBUTED
-                        || invoiceIdentity != 0 || lastInvoiceBatch != null || !issuedIdentities.isEmpty() || !processedInvoices.isEmpty())
-                    throw new IllegalStateException("Fee reassignment is initial-only");
-            }
-            return withSettledState(() -> {
-                if (feePoliciesReassigned || invoiceIdentity != 0 || lastInvoiceBatch != null)
-                    throw new IllegalStateException("Fee reassignment is initial-only at the closed boundary");
-                Map<String, String> profiles = new TreeMap<>();
-                Map<String, UVChannel> physical = new TreeMap<>();
-                for (var node : getUVNodeList().values()) {
-                    profiles.put(node.getPubKey(), node.getProfile().getName());
-                    for (var ch : node.getChannels().values()) physical.putIfAbsent(ch.getChannelId(), ch);
-                }
-                if (roles != null && !roles.keySet().equals(profiles.keySet())) throw new IllegalArgumentException("Role map does not cover exactly the network nodes");
-                Map<String, String[]> rows = new TreeMap<>();
-                physical.forEach((id, ch) -> rows.put(id, new String[]{ch.getNode1PubKey(), ch.getNode2PubKey(),
-                        Integer.toString(ch.getPolicy(ch.getNode1PubKey()).getCLTVDelta()), Integer.toString(ch.getPolicy(ch.getNode2PubKey()).getCLTVDelta())}));
-                // Draw everything before the first mutation; any failure after it is permanent.
-                var result = FeePolicyLaw.draw(spec, uvConfig, profiles, roles, rows);
-                // Preflight every graph before mutating anything. A view may hold zero or one edge per
-                // (source, channel): partial gossip views are kept partial, never completed here.
-                record ViewEdge(topology.ChannelGraph graph, String source, String channel, LNChannel.Policy policy) {}
-                var replacements = new ArrayList<ViewEdge>();
-                long absentDirections = 0;
-                for (var node : getUVNodeList().values()) {
-                    var graph = node.getChannelGraph();
-                    for (var edges : graph.getAdjMap().values())
-                        if (!(edges instanceof LinkedHashSet<?>)) throw new IllegalStateException("Fee reassignment requires restored (order-preserving) graphs");
-                    for (var e : result.directed().entrySet())
-                        for (var side : e.getValue().entrySet()) {
-                            int present = graph.countDirectedEdges(side.getKey(), e.getKey());
-                            if (present > 1) throw new IllegalStateException("Duplicate directed edge " + e.getKey() + " in " + node.getPubKey());
-                            if (present == 1) replacements.add(new ViewEdge(graph, side.getKey(), e.getKey(), side.getValue()));
-                            else if (graph.hasChannel(e.getKey())) absentDirections++;
-                        }
-                }
-                feePoliciesReassigned = true;
-                boolean completed = false;
-                try {
-                    long graphEdges = 0;
-                    for (var e : result.directed().entrySet()) {
-                        var ch = physical.get(e.getKey());
-                        for (var side : e.getValue().entrySet()) ch.setPolicy(side.getKey(), side.getValue());
-                    }
-                    for (var r : replacements) { r.graph().replacePolicyPreservingOrder(r.source(), r.channel(), r.policy()); graphEdges++; }
-                    edgePool.clear(); // only needed while the replacement edges were being created
-                    validateSettledState();
-                    var table = new TreeMap<String, Object>();
-                    result.directed().forEach((id, sides) -> {
-                        var r = new TreeMap<String, Object>();
-                        sides.forEach((src, pol) -> r.put(src, List.of(pol.getBaseFee(), pol.getFeePpm(), pol.getCLTVDelta())));
-                        table.put(id, r);
-                    });
-                    var receipt = new TreeMap<String, Object>();
-                    receipt.put("version", FeePolicyLaw.VERSION);
-                    receipt.put("mode", spec.mode());
-                    receipt.put("seed", spec.seed());
-                    receipt.put("jitter_sigma", spec.jitterSigma());
-                    receipt.put("calibration_id", spec.calibrationId());
-                    receipt.put("channels", result.directed().size());
-                    receipt.put("graph_edges_replaced", graphEdges);
-                    receipt.put("known_channel_directions_absent_from_views", absentDirections);
-                    receipt.put("directed_policy_table_sha256", JournalCaptureExporter.sha256(JournalCaptureExporter.canonical(table).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-                    receipt.put("node_policies", result.nodePolicies());
-                    receipt.put("invoice_requests", 0);
-                    feePolicyReceipt = Collections.unmodifiableMap(receipt);
-                    completed = true;
-                    return feePolicyReceipt;
-                } finally {
-                    if (!completed) integrityFailure.compareAndSet(null, "Fee policy reassignment failed");
-                }
-            });
-        } finally { lifecycle.unlock(); }
-    }
-
-    public Map<String, Object> getFeePolicyReceipt() { return feePolicyReceipt; }
 
     /** Successful settled routes (sender view: planned path and fee), recorded only when enabled. */
     public void enableRouteLog() { routeLogEnabled = true; }

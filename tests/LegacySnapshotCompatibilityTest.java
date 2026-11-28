@@ -20,6 +20,12 @@ public final class LegacySnapshotCompatibilityTest {
             var next = node.generateInvoice(1000, "default", true);
             if (previous.equals(next)) throw new AssertionError("Legacy identity reused");
             network.resume();
+            try {
+                node.openChannel("a", 1000);
+                throw new AssertionError("Imported observer accepted a synthetic channel opening");
+            } catch (IllegalStateException expected) {
+                if (!expected.getMessage().contains("synthetic network")) throw expected;
+            }
             network.generateRootInvoiceEvents(2, 1, 1000, 1000, 1000);
             if (!Boolean.TRUE.equals(network.getLastInvoiceBatch().snapshot().get("settled"))) throw new AssertionError("Root traffic did not settle");
             network.pauseAndDrain();

@@ -564,7 +564,6 @@ public class UltraViolet {
     // Method for "Generate Invoice Events"
     public void generateInvoiceEventsMethod(Object x) {
         // Default values for invoice generation
-        final double DEFAULT_NODE_EVENTS_PER_BLOCK = 0.1;
         final int DEFAULT_N_BLOCKS = 500;
         final int DEFAULT_AMT_MIN = 1000;
         final int DEFAULT_AMT_MAX = 1000000;
@@ -607,28 +606,12 @@ public class UltraViolet {
 
         System.out.println(ui.hint("Press ENTER to accept defaults."));
         var roles = networkManager.getPaymentRoles();
-        if (roles != null && roles.scenario() != null) {
-            System.out.println(ui.hint("Using the configured role weights, invoice sizes and payment rate of "
-                    + roles.scenario().rate + " events/node/block."));
-            int blocks = readIntOrDefault("Timechain duration (blocks)", DEFAULT_N_BLOCKS);
-            int fees = readIntOrDefault("Max fees", DEFAULT_FEES);
-            applyPathFinderStrategyToAllNodes(readPathFinderStrategyOrDefault());
-            networkManager.generateRoleInvoiceEvents(blocks, fees);
-            return;
-        }
-        double node_events_per_block = readDoubleOrDefault(
-                "Invoice generation rate (events/node/block)",
-                DEFAULT_NODE_EVENTS_PER_BLOCK
-        );
-        int n_blocks = readIntOrDefault("Timechain duration (blocks)", DEFAULT_N_BLOCKS);
-        int amt_min = readIntOrDefault("Min amount", DEFAULT_AMT_MIN);
-        int amt_max = readIntOrDefault("Max amount", DEFAULT_AMT_MAX);
+        System.out.println(ui.hint("Using the configured role weights, invoice sizes and payment rate of "
+                + roles.scenario().rate + " events/node/block."));
+        int blocks = readIntOrDefault("Timechain duration (blocks)", DEFAULT_N_BLOCKS);
         int fees = readIntOrDefault("Max fees", DEFAULT_FEES);
-
         applyPathFinderStrategyToAllNodes(readPathFinderStrategyOrDefault());
-
-        networkManager.generateInvoiceEvents(node_events_per_block, n_blocks, amt_min, amt_max, fees);
-
+        networkManager.generateRoleInvoiceEvents(blocks, fees);
     }
 
     // Method for "Invoice Reports"

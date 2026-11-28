@@ -40,8 +40,7 @@ experiment play with larger networks and other aspects of the deployed LN, inclu
 fee/routing policies, p2p/gossip etc...
 If no config path is provided, UV now defaults to `uv_configs/template.properties`.
 
-Just give at look at the comments in the properties file here to get an idea:
-https://github.com/davidepatti/ultraviolet/blob/main/uv_configs/template.properties
+See the [default role population](uv_configs/four-roles.properties) and [structural profiles](uv_configs/structural.properties) for the settings used in a fresh bootstrap.
 
 Config files can now inherit from another config with `@include=other.properties` (or `@import=...`).
 Included files are loaded first, and properties defined later in the current file override the inherited ones.

@@ -46,7 +46,8 @@ PARAMETER_CATEGORY_ORDER = [
     "Node Profile: medium",
     "Node Profile: hub",
     "Node Profile: default",
-    "Fee Sets",
+    "Operator Roles",
+    "Forwarding Fees",
     "DSE JSON only",
     "Other",
 ]
@@ -57,7 +58,8 @@ CATEGORY_STYLE_CLASS = {
     "Path Finding": "category-path",
     "Simulation Time": "category-time",
     "Bootstrap": "category-bootstrap",
-    "Fee Sets": "category-fees",
+    "Operator Roles": "category-profile",
+    "Forwarding Fees": "category-fees",
     "DSE JSON only": "category-json",
     "Other": "category-other",
 }
@@ -847,8 +849,10 @@ def parameter_category(name: str) -> str:
         return "Simulation Time"
     if name.startswith("bootstrap_"):
         return "Bootstrap"
-    if name == "base_fee_set":
-        return "Fee Sets"
+    if name.startswith(("role.", "journal.roles.", "demand.")):
+        return "Operator Roles"
+    if name.startswith("fee_policy."):
+        return "Forwarding Fees"
     if name.startswith("profile."):
         parts = name.split(".")
         if len(parts) >= 3:

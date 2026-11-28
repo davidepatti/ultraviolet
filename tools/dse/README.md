@@ -54,9 +54,9 @@ The parameter editor treats each field as a comma-separated list of DSE alternat
 | DSE values field | Meaning |
 | --- | --- |
 | `1, 7, 13` | Three generated alternatives. |
-| `"0,100,1000"` | One generated alternative whose property value contains commas. |
+| `"payer,merchant,router"` | One generated alternative whose property value contains commas. |
 
-The quotes are only DSE input syntax. The generated `.properties` file still receives the unquoted simulator value, for example `base_fee_set=0,100,1000`.
+The quotes are only DSE input syntax. The generated `.properties` file still receives the unquoted simulator value, for example `journal.roles.names=payer,merchant,router`.
 
 ## End-To-End Quickstart
 
@@ -352,7 +352,7 @@ Use this table to decide which parameters make sense to vary for a given experim
 | Fresh bootstrap size and timing | `bootstrap_nodes`, `bootstrap_blocks`, `bootstrap_time_median`, `bootstrap_time_mean` | `boot` from scratch | `bal`, `rndbal`, `path`, `route`, `inv`, network and invoice reports | Correct for fresh bootstrap. Changing these values requires a new topology. |
 | Node profile selection | `profile.*.prob`, `profile.*.hubness` | `boot` from scratch | All topology, balance, path, route, invoice, and report behavior | Correct for fresh bootstrap. These control profile assignment and peer-selection tendencies during topology creation. |
 | Node funding and channel structure | `profile.*.min_funding`, `profile.*.max_funding`, `profile.*.min_channels`, `profile.*.max_channels`, `profile.*.min_channel_size`, `profile.*.max_channel_size`, `profile.*.median_channel_size`, `profile.*.mean_channel_size` | `boot` from scratch | Balance, path, route, invoice, and reports | Correct for fresh bootstrap. These reshape the generated network, so later command results cannot be reused safely across values. |
-| Channel fee policy at creation | `base_fee_set`, `profile.*.min_ppm_fee`, `profile.*.max_ppm_fee`, `profile.*.median_ppm_fee`, `profile.*.mean_ppm_fee` | `boot` from scratch | `path`, `route`, `inv`, invoice reports | Correct for fresh bootstrap. `base_fee_set` is itself a simulator multivalue property: quote it in DSE when it should be one value, for example `"0,100,1000"`. |
+| Operator role and forwarding fees | `profile.*.role_*`, `role.*.peer_target_weight`, `role.*.fee_probability.*`, `fee_policy.*.base_msat`, `fee_policy.*.rate_ppm` | Fresh bootstrap | Openings, routes and payments | Each synthetic node draws its role and outgoing forwarding policy once. Restore the same opening when varying only the payment sequence seed. |
 | Channel opening protocol | `to_self_delay`, `minimum_depth` | `boot` from scratch | Later topology visibility and payment behavior indirectly | Full rerun is conservative. These affect abstract channel-opening and confirmation behavior. |
 | Gossip propagation | `p2p_max_hops`, `p2p_max_age`, `gossip_flush_size` | `boot` from scratch and live P2P processing | `path`, `route`, `inv`, reports through each node's graph visibility | Full rerun is appropriate when studying graph visibility or payment outcomes. |
 | Simulation timing | `blocktime_ms`, `node_services_tick_ms`, `gossip_flush_period_ms` | `boot` and live command execution | `route`, `inv`, reports | Full rerun is conservative. Change these together; changing only one can change how often services run per block. |
@@ -665,16 +665,16 @@ Graph: bar
 Aggregation: mean
 ```
 
-### Fee Profile Sweep
+### Forwarding Fee Sweep
 
-Use this to compare invoice outcomes under different hub fee policies.
+Vary the proportional charge for nodes that draw the named high-fee policy. Each role keeps its configured probability of drawing that policy.
 
 ```json
 {
   "parameters": {
     "bootstrap_nodes": [100],
     "bootstrap_blocks": [100],
-    "profile.hub.mean_ppm_fee": [300, 700, 1200],
+    "fee_policy.high.rate_ppm": [300, 700, 1200],
     "seed": [1, 7, 13]
   },
   "experiment": {
@@ -702,7 +702,7 @@ Suggested visualizer settings:
 ```text
 Report: invoice
 Metric: Filtered by max fees
-X parameter: profile.hub.mean_ppm_fee
+X parameter: fee_policy.high.rate_ppm
 Graph: bar
 Aggregation: sum
 ```

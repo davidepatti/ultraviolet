@@ -32,7 +32,7 @@ public class ChannelGraph implements Serializable  {
             int capacity = Math.max(16, (int) (entry.getValue().size() / 0.75f) + 1);
             // A restored graph holds LinkedHashSets whose order is the saved search-neighbour order
             // (see writeObject). Keep both the set type and that order: path finders iterate these
-            // sets, and branch fingerprints and order-preserving policy replacement depend on them.
+            // sets, and branch fingerprints depend on that order.
             Set<Edge> shared = entry.getValue() instanceof LinkedHashSet<Edge> ? new LinkedHashSet<>(capacity) : new HashSet<>(capacity);
             for (Edge e : entry.getValue()) shared.add(edgeInterner.apply(e));
             entry.setValue(shared);
@@ -219,35 +219,6 @@ public class ChannelGraph implements Serializable  {
             }
         }
         return false;
-    }
-
-    /** Number of directed edges this view holds for (source, channel): 0 or 1 in a valid graph. */
-    public synchronized int countDirectedEdges(String source, String channel_id) {
-        var edges = adj_map.get(source);
-        if (edges == null) return 0;
-        int n = 0;
-        for (Edge e : edges) if (e.id().equals(channel_id)) n++;
-        return n;
-    }
-
-    /**
-     * Replaces one directed policy without changing routing iteration order. Only defined for
-     * restored graphs, whose edge sets are LinkedHashSet; a live HashSet orders by identity hashes.
-     */
-    public synchronized void replacePolicyPreservingOrder(String source, String channel_id, LNChannel.Policy new_policy) {
-        Objects.requireNonNull(new_policy, "policy");
-        var edges = adj_map.get(source);
-        if (!(edges instanceof LinkedHashSet<Edge>)) throw new IllegalStateException("Order-preserving policy replacement requires a restored graph");
-        var rebuilt = new LinkedHashSet<Edge>();
-        int replaced = 0;
-        for (Edge e : edges) {
-            // Not learned through gossip: the edge carries no update timestamp (LOCAL_POLICY). Shared across views like any other edge.
-            if (e.id().equals(channel_id)) { rebuilt.add(edgeInterner.apply(new Edge(e.id, e.source, e.destination, e.capacity, new_policy))); replaced++; }
-            else rebuilt.add(e);
-        }
-        if (replaced != 1 || rebuilt.size() != edges.size()) throw new IllegalStateException("Cannot replace policy " + channel_id + " from " + source + " in " + root_node);
-        edges.clear();
-        edges.addAll(rebuilt);
     }
 
     public synchronized boolean hasChannel(String channelId) {

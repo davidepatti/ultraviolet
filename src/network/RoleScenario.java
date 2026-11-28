@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/** Rules resolved once from an opt-in, named-role scenario. Role indices follow the declared order. */
+/** Rules resolved once for a synthetic network. Role indices follow the declared order. */
 public final class RoleScenario {
     public record Range(int min, int max) {
         public Range {
@@ -36,6 +36,12 @@ public final class RoleScenario {
 
     RoleScenario(UVConfig config) {
         var remaining = new TreeMap<>(config.getEffectiveSettings());
+        for (var key : remaining.keySet()) {
+            if ((key.startsWith("journal.roles.") && !Set.of("journal.roles.names", "journal.roles.seed").contains(key))
+                    || key.equals("base_fee_set") || key.matches("profile\\.[^.]+\\.(min|max|mean|median)_ppm_fee"))
+                throw new IllegalArgumentException("Unsupported setting " + key
+                        + ". Define roles and forwarding policies in the scenario properties.");
+        }
         names = Arrays.stream(take(remaining, "journal.roles.names").split(",", -1)).map(String::trim).toList();
         if (new HashSet<>(names).size() != names.size()) throw new IllegalArgumentException("Duplicate role name");
         names.forEach(RoleScenario::validateName);
@@ -96,7 +102,7 @@ public final class RoleScenario {
         }
         for (var key : remaining.keySet()) {
             if (key.startsWith("role.") || key.startsWith("fee_policy.") || key.startsWith("demand.")
-                    || key.startsWith("journal.roles.open_weight.") || (key.matches("profile\\.[^.]+\\.role_.*")
+                    || (key.matches("profile\\.[^.]+\\.role_.*")
                     && !names.contains(key.substring(key.indexOf(".role_") + 6))))
                 throw new IllegalArgumentException("Unknown or conflicting role setting " + key);
         }

@@ -145,9 +145,9 @@ class DseWizardCreateTest(unittest.TestCase):
             form = {
                 "token": [wizard.SESSION_TOKEN],
                 "parameter_count": ["1"],
-                "name_0": ["base_fee_set"],
+                "name_0": ["journal.roles.names"],
                 "include_0": ["on"],
-                "values_0": ['"0,100,1000"'],
+                "values_0": ['"payer,merchant,router"'],
                 "dse_json_path": [str(output)],
             }
             form.update(experiment_form_fields())
@@ -155,7 +155,7 @@ class DseWizardCreateTest(unittest.TestCase):
             output_path, payload = wizard.save_dse_from_form(form)
 
         self.assertEqual(output_path.resolve(), output.resolve())
-        self.assertEqual(payload["parameters"]["base_fee_set"], ["0,100,1000"])
+        self.assertEqual(payload["parameters"]["journal.roles.names"], ["payer,merchant,router"])
 
     def test_unquoted_commas_build_cartesian_values(self) -> None:
         values = wizard.parse_json_values("1, 7")
@@ -163,11 +163,11 @@ class DseWizardCreateTest(unittest.TestCase):
         self.assertEqual(values, [1, 7])
 
     def test_default_text_quotes_comma_valued_properties(self) -> None:
-        self.assertEqual(wizard.default_value_text("0,100,1000"), '"0,100,1000"')
+        self.assertEqual(wizard.default_value_text("payer,merchant,router"), '"payer,merchant,router"')
 
     def test_malformed_quoted_values_are_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "Invalid DSE value list"):
-            wizard.parse_json_values('"0,100,1000", bad"quote')
+            wizard.parse_json_values('"payer,merchant,router", bad"quote')
 
     def test_failed_save_state_preserves_user_inputs(self) -> None:
         form = {
@@ -219,13 +219,13 @@ class DseWizardCreateTest(unittest.TestCase):
     def test_startup_alignment_keeps_template_values_in_parameter_space(self) -> None:
         aligned = wizard.align_default_parameter_space_with_properties(
             {"single": [1], "multi_missing": [1, 2], "multi_present": [3, 4], "comma": ["old"]},
-            {"single": "9", "multi_missing": "3", "multi_present": "3", "comma": "0,100,1000"},
+            {"single": "9", "multi_missing": "3", "multi_present": "3", "comma": "payer,merchant,router"},
         )
 
         self.assertEqual(aligned["single"], [9])
         self.assertEqual(aligned["multi_missing"], [3, 1, 2])
         self.assertEqual(aligned["multi_present"], [3, 4])
-        self.assertEqual(aligned["comma"], ["0,100,1000"])
+        self.assertEqual(aligned["comma"], ["payer,merchant,router"])
 
     def test_experiment_form_builds_invoice_experiment(self) -> None:
         experiment = wizard.build_experiment_from_form(experiment_form_fields(kind="invoice", output_invoice=True))
@@ -239,7 +239,7 @@ class DseWizardCreateTest(unittest.TestCase):
         state = wizard.WizardState(
             properties_path=wizard.DEFAULT_PROPERTIES,
             dse_json_path=wizard.DEFAULT_DSE_JSON,
-            parameters={"seed": "1", "base_fee_set": "0,100,1000"},
+            parameters={"seed": "1", "journal.roles.names": "payer,merchant,router"},
             selected_parameters={"seed": [1, 7]},
             experiment={"name": "x", "commands": ["boot"], "outputs": ["network"]},
             value_text_overrides={},
@@ -285,7 +285,7 @@ class DseWizardCreateTest(unittest.TestCase):
         self.assertIn("Invoice campaign command", html)
         self.assertIn("Changing recipe hides the current command", html)
         self.assertNotIn("Experiment definition", html)
-        self.assertIn("&quot;0,100,1000&quot;", html)
+        self.assertIn("&quot;payer,merchant,router&quot;", html)
         self.assertNotIn('name="save_path"', html)
         self.assertNotIn("Load DSE JSON", html)
         self.assertNotIn("Save DSE JSON", html)

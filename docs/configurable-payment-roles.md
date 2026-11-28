@@ -25,11 +25,11 @@ Each node draws one forwarding policy for all its outgoing channel directions. T
 
 ## Edit a scenario
 
-Use `@include` for structural defaults. Set `journal.roles.enabled=true`, a positive `journal.roles.seed` and the ordered list `journal.roles.names`. Declare a new role by name in that list, assign its `profile.<profile>.role_<name>` probabilities, and add its behavior. Use lowercase identifiers beginning with a letter, with optional digits and underscores.
+For a new population start with `@include=structural.properties`. To vary settings on the existing four-role population, include `four-roles.properties`. Set a positive `journal.roles.seed` and the ordered list `journal.roles.names`. Declare a new role by name in that list, assign its `profile.<profile>.role_<name>` probabilities, and add its behavior. Use lowercase identifiers beginning with a letter, with optional digits and underscores.
 
 | Setting | Meaning |
 | --- | --- |
-| `profile.<profile>.role_<name>` | Conditional role probability. Each eligible profile needs a complete row summing to one, including `default` when explicitly named profiles leave residual probability. |
+| `profile.<profile>.role_<name>` | Conditional role probability. Each structural profile, including `default`, has a complete row summing to one. The example assigns the fallback profile equal probabilities. |
 | `role.<name>.open.<profile>.min_channels`, `max_channels` | Optional bounds for this role's own opening target. Omitted bounds inherit from the profile. |
 | `role.<name>.peer_target_weight` | Positive relative weight within structural peer-profile selection. |
 | `role.<name>.send_weight`, `receive_weight` | Per-node request weights. Zero disables the corresponding endpoint behavior. |
@@ -38,7 +38,11 @@ Use `@include` for structural defaults. Set `journal.roles.enabled=true`, a posi
 | `fee_policy.<policy>.base_msat`, `rate_ppm` | Nonnegative integer base and proportional forwarding charge. |
 | `role.<name>.fee_probability.<policy>` | Probability of drawing that named fee policy. Omitted entries have zero probability. Each role's row must sum to one. |
 
-Legacy three-role files use the existing assignment and fee mechanisms when the named registry is absent. The named scenario uses separate role and fee draws keyed by node and seed. Role labels are private. Realized directional fees appear in the public graph.
+The default simulator template uses this four-role population. Role and fee draws use independent streams keyed by node and seed. Role labels are private. Realized directional fees appear in the public graph. An imported Lightning graph uses the policies advertised by its endpoints and supports root-origin traffic. Bootstrap a synthetic network to study channel openings.
+
+### Reproducing earlier experiments
+
+Use the [historical Traffic Roles producer at `3a3bd8d`](https://github.com/davidepatti/ultraviolet/commit/3a3bd8da3c4b071db84e0ab23f8682f289dab320) with its original study harness for historical results. A synthetic opening belongs to the code and settings that produced it. For new experiments replace the old role switch and opening-weight keys with a named registry and role blocks, specify a probability row for each profile, and move forwarding prices into named policies. Generate a fresh opening before scheduling payments. The old role switch, profile fee distributions and replay fee overrides are rejected.
 
 ## Replay multiple payment sequences on one opening
 

@@ -890,6 +890,8 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
      */
     public boolean openChannel(String peerPubKey, int channel_size) {
         try (var mutation = uvNetwork.beginMutation()) {
+            if (uvNetwork.isImportedObserverView())
+                throw new IllegalStateException("Channel opening needs a synthetic network with configured operator roles");
             synchronized (this) { return openChannelInternal(peerPubKey, channel_size); }
         }
     }
@@ -1019,14 +1021,6 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
 
     }
 
-    private LNChannel.Policy openingPolicy() {
-        var roles = uvNetwork.getPaymentRoles();
-        if (roles != null && roles.scenario() != null) return roles.forwardingPolicy(getPubKey());
-        int base = uvNetwork.getConfig().getMultivalRandomItem(local_rnd_generator, "base_fee_set");
-        int ppm = profile.getRandomSample(local_rnd_generator, "ppm_fees");
-        return new LNChannel.Policy(40, base, ppm);
-    }
-
     private void fundingChannelConfirmed(String peer_id, String tx_id) {
 
         // Abstractions:
@@ -1045,7 +1039,7 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
         var channel_id = newChannel.getChannelId();
         channels.put(channel_id,newChannel);
 
-        var newPolicy = openingPolicy();
+        var newPolicy = uvNetwork.getPaymentRoles().forwardingPolicy(getPubKey());
 
         // local update
         channels.get(channel_id).setPolicy(getPubKey(),newPolicy);
@@ -1074,7 +1068,7 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
 
         pendingAcceptedChannelPeers.remove(newChannel.getInitiator());
 
-        var newPolicy = openingPolicy();
+        var newPolicy = uvNetwork.getPaymentRoles().forwardingPolicy(getPubKey());
 
         newChannel.setPolicy(getPubKey(),newPolicy);
         channels.put(newChannel.getChannelId(), newChannel);

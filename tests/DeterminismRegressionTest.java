@@ -146,9 +146,9 @@ public class DeterminismRegressionTest {
             runCase("DSE imported-topology traffic", "Load an observer snapshot, execute root-only traffic with explicit units, and write settled reports.", () -> DseSnapshotTest.observerTraffic(workDir));
             runCase("Terminal command smoke", "A subprocess executes load/start/two routes/stop/export/save/quit and verifies both saved outcomes.", () -> SimulationConsistencyTest.terminalCommands(workDir));
             runCase("Ordinary bootstrap completion", "A six-node DSE bootstrap drains all opening responses without terminal reservation cleanup.", () -> SimulationConsistencyTest.smallBootstrap(workDir));
-            runCase("Traffic-role roles and fee laws", "Role table parsing/frequencies/opening weights; per-edge and node-level fee laws are deterministic and validated.", () -> { TrafficRolesTest.roleModel(workDir); TrafficRolesTest.failureCategories(); TrafficRolesTest.feeLaw(workDir); });
+            runCase("Traffic-role roles and fee laws", "Named-role parsing, assignment frequencies, opening weights and rejection of retired settings.", () -> { TrafficRolesTest.roleModel(workDir); TrafficRolesTest.failureCategories(); });
             runCase("Configurable payment roles", "Config-only role names, directional fee policies, weighted demand, restore and validation.", () -> TrafficRolesTest.configuredRoles(workDir));
-            runCase("Traffic-role O branching", "A 12-node role-linked bootstrap saves a strict O branch; independent restores, fee laws, S50 and scheduled replay with per-invoice fee caps and route log.", () -> TrafficRolesTest.liveBranching(workDir));
+            runCase("Traffic-role O branching", "A 12-node role-linked bootstrap saves a strict O branch; independent restores, opening fee retention, S50 and scheduled replay with per-invoice fee caps and route log.", () -> TrafficRolesTest.liveBranching(workDir));
             System.out.println("Determinism regression passed");
         } finally {
             deleteRecursively(workDir);
@@ -177,7 +177,7 @@ public class DeterminismRegressionTest {
         assertEquals("42", Integer.toString(first.getMasterSeed()), "seed override must be loaded");
         assertEquals("7", Integer.toString(first.bootstrap_nodes), "bootstrap_nodes override must be loaded");
         assertEquals("16", Integer.toString(first.max_threads), "max_threads override must be loaded");
-        assertEquals("3000", first.getProfileAttribute("small", "max_ppm_fee"), "included profile attributes must be available");
+        assertEquals("10000000", first.getProfileAttribute("small", "max_channel_size"), "included profile attributes must be available");
         assertEquals(profileSequence(first, "prob"), profileSequence(second, "prob"), "profile selection must be stable for equal config and RNG seed");
         assertEquals(profileSequence(first, "hubness"), profileSequence(second, "hubness"), "hubness selection must be stable for equal config and RNG seed");
     }

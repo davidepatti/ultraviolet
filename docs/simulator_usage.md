@@ -124,24 +124,7 @@ Interpretation: this is useful for debugging one route. The command runs the inv
 
 ### `inv`: Generate Invoice Events
 
-Injects many invoice events over a time interval.
-
-Example:
-
-```text
-Press ENTER to accept defaults.
-Invoice generation rate (events/node/block) [0.1]:
-Timechain duration (blocks) [500]:
-Min amount [1000]:
-Max amount [1000000]:
-Max fees [1000]:
-Path finder [lnd|mini_dijkstra|shortest_hop|bfs] [lnd]:
-Generating 5000 invoice events (min/max amt:1000,1000000, max_fees1000)
-Completed events generation
-Waiting for queues to flush...
-```
-
-Interpretation: `events/node/block` is multiplied by node count to derive expected global events per block. Outcomes are summarized by `rep`, `stat`, and `wr`.
+On a synthetic network, `inv` takes its payment rate, sender and receiver weights, and amount law from the active role scenario. The terminal prompts for duration in blocks, maximum fee and path finder. For the default 100-node network, 0.02 events per node per block gives two requests per block. Inspect outcomes with `rep`, `stat` or `wr`. Imported observer graphs use root-origin traffic and prompt for its rate and amount range.
 
 ### `bal`: Set Local Channel Balances
 

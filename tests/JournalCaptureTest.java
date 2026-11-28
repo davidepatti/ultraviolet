@@ -63,18 +63,18 @@ public final class JournalCaptureTest {
 
     public static void run(Path temporary) throws Exception {
         Path configPath = temporary.resolve("journal.properties");
-        String template = Files.readString(Path.of("uv_configs/template.properties"));
+        String template = Files.readString(Path.of("uv_configs/structural.properties"));
         // Remove optional keys to verify resolved defaults, not just a copy of supplied properties.
         template = template.replaceAll("(?m)^pathfinding_[^\\n]*\\n", "");
         Path base = temporary.resolve("journal-base.properties");
-        Files.writeString(base, template);
+        Files.writeString(base, template + Files.readString(Path.of("uv_configs/four-roles.properties")).replace("@include=structural.properties", ""));
         Files.writeString(configPath, "@include=" + base + "\nseed=23\nbootstrap_nodes=2\nlogfile=" + temporary.resolve("journal.log") + "\n");
         UVConfig config = new UVConfig(configPath.toString());
         var settings = config.getEffectiveSettings();
         check(settings.get("seed").equals(23) && settings.get("bootstrap_nodes").equals(2), "Typed effective overrides");
         check(settings.get("pathfinding_max_hops").equals(6)
                 && settings.get("pathfinding_lnd_default_path_probability").equals(0.6), "Missing resolved defaults");
-        check(settings.containsKey("profile.default.min_funding") && settings.containsKey("base_fee_set"), "Incomplete property family");
+        check(settings.containsKey("profile.default.min_funding") && settings.containsKey("fee_policy.low.base_msat"), "Incomplete property family");
         UVNetwork network = new UVNetwork(config);
         try {
             rejected(() -> JournalCaptureExporter.build(network, "fixture", JournalCaptureExporter.object()), "barrier");

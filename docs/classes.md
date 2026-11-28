@@ -26,11 +26,11 @@ Key interactions:
 
 - used by `UVNetwork` for thread limits, time settings, bootstrap settings, and pathfinding parameters;
 - exposes `NodeProfile` objects used by `UVNode`;
-- supplies profile and multivalue random selection helpers.
+- samples structural profiles by their configured weights.
 
 ### `UVConfig.NodeProfile`
 
-Stores profile attributes and generated distribution specs for channel sizes and ppm fees.
+Stores structural profile attributes and channel-size distributions. PaymentRoles reads the conditional assignment probabilities and RoleScenario supplies the opening, demand and forwarding fee rules.
 
 Key interactions:
 
@@ -225,7 +225,7 @@ Creates pathfinder instances from a strategy enum and optional config.
 
 ### `DistributionGenerator`
 
-Pure sampling helper used for bootstrap timing, channel size distributions, and ppm fee distributions.
+Pure sampling helper used for bootstrap timing and channel size distributions.
 
 ### `GlobalStats`
 

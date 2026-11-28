@@ -6,20 +6,7 @@ import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-/* a .properties file is used to initialize this class with a set of key/value pair, readable from other classes
-While some of them a hardcode into UV, user can add and define new keys/value pairs for new purposes, as they
-will be automatically loaded into the properties object and retrieved with:
-getStringProperty/getIntProperty(String key)
-
-Properties that begin with "profile.", e.g., profile.PROFILENAME.SOME_KEY= value will be also copied into a "profiles"
-map, so that attribute can be grouped in different namespaces.
-
-Finally, when properties are in the particular form: key=a,b,c,d,e... they will be considered as multiple possible
-values of that property, accessible with:
-ArrayList<String> getMultivalProperty(String key)
-String getRandomMultivalProperty(String key)
- */
-
+/** Resolves scenario includes, simulation settings and structural node profiles. */
 public class UVConfig implements Serializable {
     private static final String INCLUDE_DIRECTIVE = "@include";
     private static final String IMPORT_DIRECTIVE = "@import";
@@ -244,13 +231,8 @@ public class UVConfig implements Serializable {
                 final int min_ch_size = profile.getIntAttribute("min_channel_size");
                 final int median_ch_size = profile.getIntAttribute("median_channel_size");
                 final int mean_ch_size = profile.getIntAttribute("mean_channel_size");
-                final int max_ppm_fee = profile.getIntAttribute("max_ppm_fee");
-                final int min_ppm_fee = profile.getIntAttribute("min_ppm_fee");
-                final int median_ppm_fee = profile.getIntAttribute("median_ppm_fee");
-                final int mean_ppm_fee = profile.getIntAttribute("mean_ppm_fee");
 
                 profile.addDistribution("channel_sizes", min_ch_size, max_ch_size, median_ch_size, mean_ch_size);
-                profile.addDistribution("ppm_fees", min_ppm_fee, max_ppm_fee, median_ppm_fee, mean_ppm_fee);
             }
 
         } catch (FileNotFoundException e) {
@@ -396,31 +378,6 @@ public class UVConfig implements Serializable {
         }
         char separator = line.charAt(directive.length());
         return Character.isWhitespace(separator) || separator == '=' || separator == ':';
-    }
-
-    private ArrayList<String> getMultivalProperty(String key) {
-
-        String value;
-        try {
-            if (!properties.containsKey(key))
-                throw new RuntimeException("Parameter " + key + " not found!");
-
-            value =  properties.getProperty(key);
-            if (value.contains(","))
-                return new ArrayList<>(Arrays.asList(value.split(",")));
-            else
-                throw new RuntimeException("No multival key:"+key);
-
-        } catch (RuntimeException e) {
-            e.printStackTrace();
-            System.exit(1);
-        }
-        return null;
-    }
-
-    public int getMultivalRandomItem(Random rng, String key) {
-        int index = rng.nextInt(getMultivalProperty(key).size());
-        return Integer.parseInt(getMultivalProperty(key).get(index));
     }
 
     private int getIntPropertyOrDefault(String key, int defaultValue) {

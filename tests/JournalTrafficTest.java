@@ -113,15 +113,16 @@ public final class JournalTrafficTest {
             var batch = n.generateInvoiceBatch("batch-a", 1, 2, 1000, 2000, 1000, 3000).snapshot();
             check(n.isPaused() && ((JsonArray) batch.get("requests")).size() == 8, "Native batch completion/pause");
             // The identity mechanism consumes no traffic RNG: verify the native sampling sequence exactly.
-            Random traffic = new Random(71); var ids = List.of("a", "b", "c", "d"); int row = 0;
+            Random traffic = new Random(71);
+            var demand = n.getPaymentRoles().demand();
+            int row = 0;
             for (int block = 0; block < 2; block++) {
                 traffic.nextDouble(1);
                 for (int i = 0; i < 4; i++) {
-                    String sender = ids.get(traffic.nextInt(4)), dest;
-                    do { dest = ids.get(traffic.nextInt(4)); } while (dest.equals(sender));
+                    var pair = demand.sample(traffic, traffic);
                     int amount = traffic.nextInt(1001) + 1000;
                     var actual = (JsonObject) ((JsonArray) batch.get("requests")).get(row++);
-                    check(actual.get("sender").equals(sender) && actual.get("destination").equals(dest)
+                    check(actual.get("sender").equals(pair.sender()) && actual.get("destination").equals(pair.recipient())
                             && actual.get("amount_sat").equals(amount), "Native sampling law/RNG changed");
                     check(!actual.get("status").equals("unfinished"), "Lost submitted task");
                 }

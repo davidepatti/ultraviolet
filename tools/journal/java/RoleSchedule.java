@@ -30,8 +30,7 @@ public final class RoleSchedule {
                         JournalCaptureExporter.canonical(config.getEffectiveSettings())), "Opening configuration or role oracle changed");
         var roles = PaymentRoles.fromConfig(config);
         var saved = JournalRolesRunner.read(oracle);
-        JournalRolesRunner.check(roles != null && roles.scenario() != null
-                && complete.get("topology_id").equals(saved.get("topology_id")), "Expected a named-role opening");
+        JournalRolesRunner.check(complete.get("topology_id").equals(saved.get("topology_id")), "Expected a named-role opening");
         var nodes = (Map<?, ?>) saved.get("nodes");
         for (var entry : nodes.entrySet()) {
             var node = (Map<?, ?>) entry.getValue();

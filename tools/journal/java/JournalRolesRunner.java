@@ -1,6 +1,5 @@
 import misc.UVConfig;
 import misc.json.*;
-import network.FeePolicyLaw;
 import network.UVNetwork;
 import stats.*;
 import topology.PathFinderFactory;
@@ -18,7 +17,7 @@ import static stats.JournalCaptureExporter.sha256;
  *
  * <pre>
  *   bootstrap: role-linked genuine opening -> settled O export + private roles oracle -> common O snapshot
- *   branch:    strict O restore -> optional exact S50 -> initial fee-policy law -> scheduled segments,
+ *   branch:    strict O restore -> optional exact S50 -> opening fee verification -> scheduled segments,
  *              each ending in a settled checkpoint with public/truth/private, invoices and successful routes
  * </pre>
  * Run from a directory named {@code runtime} whose parent holds request.json and source-manifest.json;
@@ -41,7 +40,7 @@ public final class JournalRolesRunner {
     static long longValue(Map<?, ?> row, String key) { return ((Number) row.get(key)).longValue(); }
     static String opaque(String channelId) { return "jch-" + sha256(channelId.getBytes(StandardCharsets.UTF_8)); }
 
-    /** Settled capture; public structure may change only at the fee step (expectedPublic null). */
+    /** Check each settled capture against the public graph recorded at opening. */
     static JsonObject capture(UVNetwork n, Path out, String topology, String cp, long cumulative, JsonObject provenance,
                               String expectedPublic, JsonObject batch, List<Map<String, Object>> routes) throws Exception {
         Path d = out.resolve("checkpoints").resolve(cp);
@@ -51,7 +50,7 @@ public final class JournalRolesRunner {
         var again = JournalTrafficExporter.build(n, topology, cp, provenance);
         check(first.equals(again), "Paused capture changed");
         String pub = (String) first.truth().get("public_fingerprint");
-        check(expectedPublic == null || pub.equals(expectedPublic), "Public structure/policies changed after the fee step");
+        check(expectedPublic == null || pub.equals(expectedPublic), "Public graph differs from the opening");
         var files = object("public.json", create(d.resolve("public.json"), first.publicGraph()),
                 "truth.json", create(d.resolve("truth.json"), first.truth()),
                 "private.json", create(d.resolve("private.json"), first.privateState()));
@@ -76,30 +75,6 @@ public final class JournalRolesRunner {
         return receipt;
     }
 
-    static FeePolicyLaw.Spec feeSpec(JsonObject spec) {
-        Map<String, FeePolicyLaw.Group> groups = new TreeMap<>();
-        var g = (Map<?, ?>) spec.getOrDefault("groups", new JsonObject());
-        for (var e : g.entrySet()) {
-            var row = (Map<?, ?>) e.getValue();
-            FeePolicyLaw.Distribution dist = null; FeePolicyLaw.QuantileTable table = null;
-            if (row.get("ppm") instanceof Map<?, ?> ppm)
-                dist = new FeePolicyLaw.Distribution(integer(ppm, "min"), integer(ppm, "max"), ((Number) ppm.get("median")).doubleValue(), ((Number) ppm.get("mean")).doubleValue());
-            if (row.get("ppm_quantiles") instanceof List<?> knots) {
-                var list = new ArrayList<double[]>();
-                for (Object k : knots) { var kv = (List<?>) k; list.add(new double[]{((Number) kv.get(0)).doubleValue(), ((Number) kv.get(1)).doubleValue()}); }
-                table = new FeePolicyLaw.QuantileTable(list);
-            }
-            List<Integer> base = null; SortedMap<Integer, Double> weights = null;
-            if (row.get("base_msat_set") instanceof List<?> set) { base = new ArrayList<>(); for (Object b : set) base.add(((Number) b).intValue()); }
-            if (row.get("base_msat_weights") instanceof Map<?, ?> w) { weights = new TreeMap<>(); for (var x : w.entrySet()) weights.put(Integer.parseInt((String) x.getKey()), ((Number) x.getValue()).doubleValue()); }
-            Double sigma = row.get("jitter_sigma") == null ? null : ((Number) row.get("jitter_sigma")).doubleValue();
-            groups.put((String) e.getKey(), new FeePolicyLaw.Group(dist, table, base, weights, sigma));
-        }
-        Object sigma = spec.get("jitter_sigma");
-        return new FeePolicyLaw.Spec((String) spec.get("mode"), longValue(spec, "seed"), groups,
-                sigma == null ? 0.0 : ((Number) sigma).doubleValue(), (String) spec.get("calibration_id"));
-    }
-
     private static Map<String, Object> openingFees(UVNetwork n) {
         var roles = n.getPaymentRoles();
         var nodes = new TreeMap<String, Object>();
@@ -117,7 +92,7 @@ public final class JournalRolesRunner {
             }
         }
         return object("mode", "configured_opening", "seed", roles.description().get("seed"), "channels", table.size(),
-                "graph_edges_replaced", 0, "node_policies", nodes, "directed_policy_table_sha256",
+                "node_policies", nodes, "directed_policy_table_sha256",
                 sha256(JournalCaptureExporter.canonical(table).getBytes(StandardCharsets.UTF_8)));
     }
 
@@ -131,6 +106,7 @@ public final class JournalRolesRunner {
             check(runtime.getFileName().toString().equals("runtime"), "Runtime directory required");
             Path out = runtime.getParent();
             var request = read(out.resolve("request.json"));
+            check(!request.containsKey("fee_spec"), "Forwarding policies are defined in the opening properties; remove fee_spec");
             var source = read(out.resolve("source-manifest.json"));
             check("development-capture-only".equals(request.get("role")), "Wrong capture role");
             String topology = (String) request.get("topology_id"), sourceHash = (String) source.get("source_tree_sha256");
@@ -152,13 +128,10 @@ public final class JournalRolesRunner {
                 n.bootstrapNetwork();
                 n.pauseAndDrain(drain);
                 var roles = n.getPaymentRoles();
-                check(roles != null, "Study bootstrap requires journal.roles.enabled=true");
-                if (roles.scenario() != null) {
-                    var frozen = new Properties();
-                    config.getEffectiveSettings().forEach((key, value) -> frozen.setProperty(key, value.toString()));
-                    try (var writer = Files.newBufferedWriter(out.resolve("opening.properties"), StandardOpenOption.CREATE_NEW)) {
-                        frozen.store(writer, "Resolved named-role scenario");
-                    }
+                var frozen = new Properties();
+                config.getEffectiveSettings().forEach((key, value) -> frozen.setProperty(key, value.toString()));
+                try (var writer = Files.newBufferedWriter(out.resolve("opening.properties"), StandardOpenOption.CREATE_NEW)) {
+                    frozen.store(writer, "Resolved named-role scenario");
                 }
                 for (var node : n.getUVNodeList().values()) node.setPathFinder(PathFinderFactory.of(PathFinderFactory.Strategy.LND, config));
                 var assignment = new JsonObject();
@@ -205,33 +178,22 @@ public final class JournalRolesRunner {
                 Map<String, Object> allocationReceipt = allocation.equals("s50")
                         ? n.initializeExactS50(longValue(request, "s50_traffic_seed"))
                         : object("allocation", "genuine-opening", "note", "native RNG unused under saved-schedule replay");
-                // 2. fee law (roles from the bound private oracle)
+                // Verify the realized opening fees and private role assignment.
                 var rolesFile = read(common.resolve("roles.json"));
                 Map<String, String> roles = new TreeMap<>();
                 for (var e : ((Map<?, ?>) rolesFile.get("nodes")).entrySet()) roles.put((String) e.getKey(), (String) ((Map<?, ?>) e.getValue()).get("role"));
-                var spec = (JsonObject) request.get("fee_spec");
-                Map<String, Object> feeReceipt;
-                if (n.getPaymentRoles() != null && n.getPaymentRoles().scenario() != null) {
-                    check(spec == null, "Named-role fees are inherited from the opening; omit fee_spec");
-                    check(parent.get("roles_sha256").equals(schedule.get("role_oracle_file_sha256")),
-                            "Schedule must be bound to the opening role oracle");
-                    check(roles.equals(n.getPaymentRoles().assignments()), "Restored role assignment differs from oracle");
-                    feeReceipt = openingFees(n);
-                } else {
-                    check(spec != null, "Legacy branch requires fee_spec");
-                    check(!String.valueOf(spec.get("calibration_id")).startsWith("UNCALIBRATED"), "Fee template placeholder: record the D5 calibration first");
-                    feeReceipt = n.reassignInitialFeePolicies(feeSpec(spec), roles);
-                    provenance.put("fee_spec_sha256", sha256(JournalCaptureExporter.canonical(spec).getBytes(StandardCharsets.UTF_8)));
-                }
-                create(out.resolve("branch-initialization.json"), object("schema", "traffic-roles-branch-init-v1",
+                check(parent.get("roles_sha256").equals(schedule.get("role_oracle_file_sha256")),
+                        "Schedule must be bound to the opening role oracle");
+                check(roles.equals(n.getPaymentRoles().assignments()), "Restored role assignment differs from oracle");
+                var feeReceipt = openingFees(n);
+                create(out.resolve("branch-initialization.json"), object("schema", "traffic-roles-branch-init-v2",
                         "allocation", allocation, "allocation_receipt", allocationReceipt,
                         "fee_receipt_public", object("mode", feeReceipt.get("mode"), "seed", feeReceipt.get("seed"),
-                                "directed_policy_table_sha256", feeReceipt.get("directed_policy_table_sha256"), "channels", feeReceipt.get("channels"),
-                                "graph_edges_replaced", feeReceipt.get("graph_edges_replaced"), "calibration_id", feeReceipt.get("calibration_id"))));
+                                "directed_policy_table_sha256", feeReceipt.get("directed_policy_table_sha256"), "channels", feeReceipt.get("channels"))));
                 create(out.resolve("node-policies.json"), object("schema", "traffic-roles-private-node-policies-v1",
                         "access", "oracle-only; never a model input", "topology_id", topology, "nodes", feeReceipt.get("node_policies")));
-                var startCp = capture(n, out, topology, "start", 0, provenance, null, null, null);
-                String publicFingerprint = (String) startCp.get("public_fingerprint");
+                String publicFingerprint = (String) Objects.requireNonNull(parent.get("opening_public_fingerprint"));
+                capture(n, out, topology, "start", 0, provenance, publicFingerprint, null, null);
 
                 // 3. scheduled segments
                 n.enableRouteLog();
@@ -275,9 +237,9 @@ public final class JournalRolesRunner {
                     summaries.add(batch.get("summary"));
                 }
                 check(cumulative == rows.size(), "Schedule not fully replayed");
-                create(out.resolve("complete.json"), object("schema", "traffic-roles-trajectory-v1", "topology_id", topology,
+                create(out.resolve("complete.json"), object("schema", "traffic-roles-trajectory-v2", "topology_id", topology,
                         "branch_id", request.get("branch_id"), "provenance", provenance, "initial_state_fingerprint", initial,
-                        "public_fingerprint_after_fees", publicFingerprint, "total_requests", cumulative, "summaries", summaries,
+                        "opening_public_fingerprint", publicFingerprint, "total_requests", cumulative, "summaries", summaries,
                         "settled", true, "native_seconds", (System.nanoTime() - start) / 1e9));
             }
             code = 0;

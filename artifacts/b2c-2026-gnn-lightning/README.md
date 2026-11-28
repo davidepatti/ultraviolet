@@ -158,8 +158,7 @@ original hash-verified PyG files rather than replacing them.
 
 ## Optional: Generate New Simulator Snapshots
 
-From the repository root, with the JDK required by `run-uv.sh` (Java release 24
-by default):
+These archived configuration overlays inherit the template of the checkout running them. On this branch a fresh bootstrap uses the four-role population. Use the original producer at [`b7fa705`](https://github.com/davidepatti/ultraviolet/commit/b7fa705) and its template for the historical simulator settings. For a new scenario run, use Java 24 from the repository root.
 
 ```sh
 ./run-uv.sh artifacts/b2c-2026-gnn-lightning/configs/uv-exp-100.properties
