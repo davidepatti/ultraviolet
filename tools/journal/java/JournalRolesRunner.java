@@ -100,6 +100,27 @@ public final class JournalRolesRunner {
                 sigma == null ? 0.0 : ((Number) sigma).doubleValue(), (String) spec.get("calibration_id"));
     }
 
+    private static Map<String, Object> openingFees(UVNetwork n) {
+        var roles = n.getPaymentRoles();
+        var nodes = new TreeMap<String, Object>();
+        var table = new TreeMap<String, Map<String, Object>>();
+        for (var node : n.getUVNodeList().values()) {
+            var key = node.getPubKey();
+            var policy = roles.forwardingPolicy(key);
+            nodes.put(key, object("role", roles.roleOf(key), "base_msat", policy.getBaseFee(), "rate_ppm", policy.getFeePpm()));
+            for (var channel : node.getChannels().values()) {
+                var actual = channel.getPolicy(key);
+                check(actual.getBaseFee() == policy.getBaseFee() && actual.getFeePpm() == policy.getFeePpm(),
+                        "Restored channel fee differs from configured opening policy");
+                table.computeIfAbsent(channel.getChannelId(), ignored -> new TreeMap<>())
+                        .put(key, List.of(actual.getBaseFee(), actual.getFeePpm(), actual.getCLTVDelta()));
+            }
+        }
+        return object("mode", "configured_opening", "seed", roles.description().get("seed"), "channels", table.size(),
+                "graph_edges_replaced", 0, "node_policies", nodes, "directed_policy_table_sha256",
+                sha256(JournalCaptureExporter.canonical(table).getBytes(StandardCharsets.UTF_8)));
+    }
+
     public static void main(String[] args) {
         int code = 1;
         UVNetwork n = null;
@@ -132,6 +153,13 @@ public final class JournalRolesRunner {
                 n.pauseAndDrain(drain);
                 var roles = n.getPaymentRoles();
                 check(roles != null, "Study bootstrap requires journal.roles.enabled=true");
+                if (roles.scenario() != null) {
+                    var frozen = new Properties();
+                    config.getEffectiveSettings().forEach((key, value) -> frozen.setProperty(key, value.toString()));
+                    try (var writer = Files.newBufferedWriter(out.resolve("opening.properties"), StandardOpenOption.CREATE_NEW)) {
+                        frozen.store(writer, "Resolved named-role scenario");
+                    }
+                }
                 for (var node : n.getUVNodeList().values()) node.setPathFinder(PathFinderFactory.of(PathFinderFactory.Strategy.LND, config));
                 var assignment = new JsonObject();
                 for (var node : new TreeMap<>(n.getUVNodeList()).values())
@@ -182,9 +210,19 @@ public final class JournalRolesRunner {
                 Map<String, String> roles = new TreeMap<>();
                 for (var e : ((Map<?, ?>) rolesFile.get("nodes")).entrySet()) roles.put((String) e.getKey(), (String) ((Map<?, ?>) e.getValue()).get("role"));
                 var spec = (JsonObject) request.get("fee_spec");
-                check(!String.valueOf(spec.get("calibration_id")).startsWith("UNCALIBRATED"), "Fee template placeholder: record the D5 calibration first");
-                var feeReceipt = n.reassignInitialFeePolicies(feeSpec(spec), roles);
-                provenance.put("fee_spec_sha256", sha256(JournalCaptureExporter.canonical(spec).getBytes(StandardCharsets.UTF_8)));
+                Map<String, Object> feeReceipt;
+                if (n.getPaymentRoles() != null && n.getPaymentRoles().scenario() != null) {
+                    check(spec == null, "Named-role fees are inherited from the opening; omit fee_spec");
+                    check(parent.get("roles_sha256").equals(schedule.get("role_oracle_file_sha256")),
+                            "Schedule must be bound to the opening role oracle");
+                    check(roles.equals(n.getPaymentRoles().assignments()), "Restored role assignment differs from oracle");
+                    feeReceipt = openingFees(n);
+                } else {
+                    check(spec != null, "Legacy branch requires fee_spec");
+                    check(!String.valueOf(spec.get("calibration_id")).startsWith("UNCALIBRATED"), "Fee template placeholder: record the D5 calibration first");
+                    feeReceipt = n.reassignInitialFeePolicies(feeSpec(spec), roles);
+                    provenance.put("fee_spec_sha256", sha256(JournalCaptureExporter.canonical(spec).getBytes(StandardCharsets.UTF_8)));
+                }
                 create(out.resolve("branch-initialization.json"), object("schema", "traffic-roles-branch-init-v1",
                         "allocation", allocation, "allocation_receipt", allocationReceipt,
                         "fee_receipt_public", object("mode", feeReceipt.get("mode"), "seed", feeReceipt.get("seed"),

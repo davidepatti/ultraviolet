@@ -606,6 +606,16 @@ public class UltraViolet {
         }
 
         System.out.println(ui.hint("Press ENTER to accept defaults."));
+        var roles = networkManager.getPaymentRoles();
+        if (roles != null && roles.scenario() != null) {
+            System.out.println(ui.hint("Using the configured role weights, invoice sizes and payment rate of "
+                    + roles.scenario().rate + " events/node/block."));
+            int blocks = readIntOrDefault("Timechain duration (blocks)", DEFAULT_N_BLOCKS);
+            int fees = readIntOrDefault("Max fees", DEFAULT_FEES);
+            applyPathFinderStrategyToAllNodes(readPathFinderStrategyOrDefault());
+            networkManager.generateRoleInvoiceEvents(blocks, fees);
+            return;
+        }
         double node_events_per_block = readDoubleOrDefault(
                 "Invoice generation rate (events/node/block)",
                 DEFAULT_NODE_EVENTS_PER_BLOCK

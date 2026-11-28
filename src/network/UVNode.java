@@ -1019,6 +1019,14 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
 
     }
 
+    private LNChannel.Policy openingPolicy() {
+        var roles = uvNetwork.getPaymentRoles();
+        if (roles != null && roles.scenario() != null) return roles.forwardingPolicy(getPubKey());
+        int base = uvNetwork.getConfig().getMultivalRandomItem(local_rnd_generator, "base_fee_set");
+        int ppm = profile.getRandomSample(local_rnd_generator, "ppm_fees");
+        return new LNChannel.Policy(40, base, ppm);
+    }
+
     private void fundingChannelConfirmed(String peer_id, String tx_id) {
 
         // Abstractions:
@@ -1037,11 +1045,7 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
         var channel_id = newChannel.getChannelId();
         channels.put(channel_id,newChannel);
 
-        // in millisats
-        int base_fee = uvNetwork.getConfig().getMultivalRandomItem(local_rnd_generator,"base_fee_set");
-
-        int fee_ppm = this.profile.getRandomSample(local_rnd_generator,"ppm_fees");
-        var newPolicy = new LNChannel.Policy(40,base_fee,fee_ppm);
+        var newPolicy = openingPolicy();
 
         // local update
         channels.get(channel_id).setPolicy(getPubKey(),newPolicy);
@@ -1070,11 +1074,7 @@ public class UVNode implements LNode, Serializable,Comparable<UVNode> {
 
         pendingAcceptedChannelPeers.remove(newChannel.getInitiator());
 
-        // setting a random policy
-        int base_fee = uvNetwork.getConfig().getMultivalRandomItem(local_rnd_generator,"base_fee_set");
-        int fee_ppm = this.profile.getRandomSample(local_rnd_generator,"ppm_fees");
-        // TODO: set some delta cltv
-        var newPolicy = new LNChannel.Policy(40,base_fee,fee_ppm);
+        var newPolicy = openingPolicy();
 
         newChannel.setPolicy(getPubKey(),newPolicy);
         channels.put(newChannel.getChannelId(), newChannel);

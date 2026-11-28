@@ -37,6 +37,93 @@ public final class TrafficRolesTest {
         return new UVConfig(p.toString());
     }
 
+    static void configuredRoles(Path tmp) throws Exception {
+        // Rename the fourth role with no changes to the simulator or the scheduler.
+        String scenario = Files.readString(Path.of("uv_configs/four-roles.properties"))
+                .replace("@include=template.properties", "").replace("logfile=four-roles.log", "")
+                .replace("private_user", "collector");
+        String fixture = scenario + """
+                profile.small.prob=0
+                profile.medium.prob=0
+                profile.hub.prob=1
+                profile.small.hubness=0
+                profile.medium.hubness=0
+                profile.hub.hubness=1
+                profile.hub.role_payer=0.25
+                profile.hub.role_merchant=0.25
+                profile.hub.role_router=0.25
+                profile.hub.role_collector=0.25
+                role.payer.send_weight=0
+                role.router.send_weight=0
+                role.collector.send_weight=0
+                role.merchant.send_weight=1
+                demand.default_affinity=0
+                demand.affinity.merchant.collector=1
+                demand.rate_per_node_per_block=0.25
+                role.merchant.fee_probability.low=1
+                role.merchant.fee_probability.high=0
+                role.router.fee_probability.low=0
+                role.router.fee_probability.high=1
+                """;
+        rejects("unknown fee policy", () -> PaymentRoles.fromConfig(config(tmp, "unknown-fee", fixture + "role.merchant.fee_probability.typo=1\n")));
+        rejects("invalid opening range", () -> PaymentRoles.fromConfig(config(tmp, "bad-range", fixture + "role.merchant.open.hub.max_channels=1\n")));
+        rejects("invalid named-role probability", () -> PaymentRoles.fromConfig(config(tmp, "bad-row", fixture + "profile.hub.role_collector=0.4\n")));
+        var cfg = config(tmp, "named-roles", fixture);
+        var solo = PaymentRoles.fromConfig(cfg);
+        solo.assign("only", cfg.getNodeProfile("hub"));
+        rejects("no eligible distinct pair", solo::demand);
+        UVNetwork.Log = x -> {};
+        var boot = new UVNetwork(cfg);
+        var restored = new UVNetwork(cfg);
+        try {
+            boot.bootstrapNetwork();
+            boot.pauseAndDrain(10000);
+            var roles = boot.getPaymentRoles();
+            var assignments = roles.assignments();
+            check(new HashSet<>(assignments.values()).size() == 4, "four roles realized");
+            var expected = Map.of("merchant", new RoleScenario.Range(8, 16), "router", new RoleScenario.Range(100, 150),
+                    "collector", new RoleScenario.Range(2, 4), "payer", new RoleScenario.Range(4, 8));
+            int directions = 0;
+            for (var node : boot.getUVNodeList().values()) {
+                var key = node.getPubKey();
+                var role = roles.roleOf(key);
+                var policy = roles.forwardingPolicy(key);
+                check(roles.openings(node).equals(expected.get(role)), "hub uses role opening override");
+                check(policy.getBaseFee() == 1000 && (role.equals("merchant") ? policy.getFeePpm() == 50
+                        : !role.equals("router") || policy.getFeePpm() == 300), "role selects the fee law");
+                for (var channel : node.getChannels().values()) {
+                    var actual = channel.getPolicy(key);
+                    check(actual.getFeePpm() == policy.getFeePpm() && actual.getBaseFee() == policy.getBaseFee(), "endpoint's announced fee");
+                    directions++;
+                }
+            }
+            check(directions > 0, "live opening policies exercised");
+            var graph = JournalTrafficExporter.build(boot, "test", "opening", JournalCaptureExporter.object()).publicGraph();
+            check(!graph.toString().contains("collector") && !graph.toString().contains("merchant"), "private roles absent from public graph");
+            Path state = tmp.resolve("named-roles.dat");
+            boot.saveInitialOBranch(state.toString(), SRC);
+            check(restored.loadInitialOBranch(state.toString(), SRC), "restore named-role opening");
+            check(restored.getPaymentRoles().assignments().equals(assignments), "restored roles match");
+            var before = roles.demand();
+            var after = restored.getPaymentRoles().demand();
+            var first = new Random(77);
+            var second = new Random(77);
+            for (int i = 0; i < 100; i++) {
+                var pair = before.sample(first, first);
+                check(pair.equals(after.sample(second, second)), "repeatable role-weighted schedule");
+                check(assignments.get(pair.sender()).equals("merchant") && assignments.get(pair.recipient()).equals("collector"), "affinity and self-exclusion");
+            }
+            restored.resume();
+            restored.generateRoleInvoiceEvents(2, 1000);
+            var requests = (List<?>) restored.getLastInvoiceBatch().snapshot().get("requests");
+            check(requests.size() == 6, "native role scenario rate");
+            for (var item : requests) {
+                var row = (Map<?, ?>) item;
+                check(assignments.get(row.get("sender")).equals("merchant") && assignments.get(row.get("destination")).equals("collector"), "native endpoint selection");
+            }
+        } finally { restored.shutdown(); boot.shutdown(); }
+    }
+
     static void roleModel(Path tmp) throws Exception {
         check(PaymentRoles.fromConfig(config(tmp, "roles-off", "")) == null, "roles disabled by default");
         rejects("missing seed", () -> PaymentRoles.fromConfig(config(tmp, "roles-noseed", ROLE_SETTINGS.replace("journal.roles.seed=424242\n", ""))));

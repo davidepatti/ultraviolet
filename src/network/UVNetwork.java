@@ -175,7 +175,7 @@ public class UVNetwork implements LNetwork {
     private Map<String, Object> exactS50Receipt;
     public static final String INITIAL_BRANCH_VERSION = "journal-initial-s50-branch-v2";
     public static final String INITIAL_O_BRANCH_VERSION = "journal-initial-o-branch-v1";
-    private volatile PaymentRoles paymentRoles;           // bootstrap-time only; not persisted in snapshots
+    private volatile PaymentRoles paymentRoles;           // Named-role assignments are reconstructed from the saved configuration.
     private boolean feePoliciesReassigned;                // initial-only, process-local (set after branch restore)
     private Map<String, Object> feePolicyReceipt;
     private final java.util.concurrent.ConcurrentLinkedQueue<Map<String, Object>> settledRoutes = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -352,6 +352,7 @@ public class UVNetwork implements LNetwork {
      */
     public void bootstrapNetwork() {
 
+        var bootstrapRoles = PaymentRoles.fromConfig(uvConfig);
         synchronized (admission) {
             requireHealthy();
             if (closed || draining || bootstrap_started || !uvnodes.isEmpty()) throw new IllegalStateException("Bootstrap requires a fresh network");
@@ -365,7 +366,7 @@ public class UVNetwork implements LNetwork {
         print_log(startTime +": Bootstrapping network from scratch...");
 
         if (pubkeys_list==null) pubkeys_list = new ArrayList<>(uvConfig.bootstrap_nodes);
-        paymentRoles = PaymentRoles.fromConfig(uvConfig); // null unless journal.roles.enabled=true
+        paymentRoles = bootstrapRoles;
 
         topologyMode = TopologyMode.SIMULATED_DISTRIBUTED;
         imported_rootnode_graph = null;
@@ -873,7 +874,7 @@ public class UVNetwork implements LNetwork {
         }
         try {
             resume();
-            return generateInvoiceBatch(batchId, rate, blocks, min, max, maxFees, drainMillis, null, rows, pacing);
+            return generateInvoiceBatch(batchId, rate, blocks, min, max, maxFees, drainMillis, null, rows, pacing, false);
         }
         catch (Error error) {
             integrityFailure.compareAndSet(null, "Scheduled invoice injection failed");
@@ -889,18 +890,20 @@ public class UVNetwork implements LNetwork {
 
     private InvoiceBatch generateInvoiceBatch(String batchId, double rate, int blocks,
             int minAmount, int maxAmount, int maxFees, long drainMillis, UVNode fixedSender) throws InterruptedException {
-        return generateInvoiceBatch(batchId, rate, blocks, minAmount, maxAmount, maxFees, drainMillis, fixedSender, null, null);
+        return generateInvoiceBatch(batchId, rate, blocks, minAmount, maxAmount, maxFees, drainMillis, fixedSender, null, null, false);
     }
 
     private InvoiceBatch generateInvoiceBatch(String batchId, double rate, int blocks,
             int minAmount, int maxAmount, int maxFees, long drainMillis, UVNode fixedSender,
-            List<ScheduledInvoice> scheduled, ScheduledBlockAdmission pacing) throws InterruptedException {
+            List<ScheduledInvoice> scheduled, ScheduledBlockAdmission pacing, boolean configuredAmounts) throws InterruptedException {
         if (!isRunning() || getUVNodeList().size() < 2 || !Double.isFinite(rate) || rate <= 0
                 || (fixedSender == null ? rate * getUVNodeList().size() : rate) >= Integer.MAX_VALUE
                 || blocks <= 0 || minAmount <= 0 || minAmount > maxAmount
                 || maxFees < 0 || drainMillis <= 0 || batchId == null || batchId.isBlank()) {
             throw new IllegalArgumentException("Invalid invoice batch/state");
         }
+        var roles = paymentRoles;
+        var demand = scheduled == null && fixedSender == null && roles != null && roles.scenario() != null ? roles.demand() : null;
         synchronized (admission) {
             if (closed || draining || !batchActive.compareAndSet(false, true)) throw new IllegalStateException("Another operation owns the lifecycle");
             batchOwner = Thread.currentThread();
@@ -927,9 +930,16 @@ public class UVNetwork implements LNetwork {
                     UVNode sender, destination;
                     int amount;
                     if (planned == null) {
-                        sender = fixedSender == null ? getRandomNode() : fixedSender;
-                        do { destination = getRandomNode(); } while (destination.equals(sender));
-                        amount = minAmount == maxAmount ? minAmount : random.nextInt(maxAmount - minAmount + 1) + minAmount;
+                        if (demand != null) {
+                            var ends = demand.sample(random, random);
+                            sender = getUVNode(ends.sender());
+                            destination = getUVNode(ends.recipient());
+                        } else {
+                            sender = fixedSender == null ? getRandomNode() : fixedSender;
+                            do { destination = getRandomNode(); } while (destination.equals(sender));
+                        }
+                        if (configuredAmounts) amount = roles.scenario().amount(random);
+                        else amount = minAmount == maxAmount ? minAmount : random.nextInt(maxAmount - minAmount + 1) + minAmount;
                     } else {
                         sender = getUVNode(planned.sender()); destination = getUVNode(planned.destination()); amount = planned.amountSat();
                         if (uvTimechain.getCurrentBlockHeight() != replayOriginHeight + planned.relativeBlock()) throw new IllegalStateException("Scheduled request block overrun");
@@ -1185,6 +1195,7 @@ public class UVNetwork implements LNetwork {
                 htlcResolution.reset();
                 uvnodes.clear();
                 uvnodes.putAll(importedNodes);
+                paymentRoles = null;
                 allocationHistoryKnown = false; exactS50Attempted = false; exactS50Completed = false; exactS50Receipt = null;
                 refreshPubkeyList();
                 imported_rootnode_graph = root.getPubKey();
@@ -1736,6 +1747,7 @@ public class UVNetwork implements LNetwork {
         lastLoadStatusError = null;
 
         LoadedStatus loadedStatus;
+        PaymentRoles restoredRoles = null;
         try {
             loadedStatus = readStatusSnapshot(file);
             if (expectedBranchSource != null && INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion)) {
@@ -1761,6 +1773,12 @@ public class UVNetwork implements LNetwork {
                 String state = InitialS50State.fingerprint(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes,
                         loadedStatus.random, loadedStatus.topologyMode.name(), loadedStatus.importedRootNodeGraph, loadedStatus.exactS50Receipt);
                 if (!state.equals(loadedStatus.branchState)) throw new InvalidObjectException("Initial S50 branch state/order fingerprint mismatch");
+            }
+            if (loadedStatus.topologyMode == TopologyMode.SIMULATED_DISTRIBUTED
+                    && loadedStatus.config.getEffectiveSettings().containsKey("journal.roles.names")) {
+                restoredRoles = PaymentRoles.fromConfig(loadedStatus.config);
+                if (restoredRoles != null) for (var node : loadedStatus.nodes.values())
+                    restoredRoles.assign(node.getPubKey(), node.getProfile());
             }
         } catch (IOException | ClassNotFoundException | RuntimeException e) {
             lastLoadStatusError = describeLoadStatusError(file, e);
@@ -1799,6 +1817,7 @@ public class UVNetwork implements LNetwork {
             synchronized (admission) { draining = true; }
             stopWorkers();
             applyLoadedStatus(loadedStatus);
+            paymentRoles = restoredRoles;
             integrityFailure.set(null);
             closed = false;
             batchActive.set(false);
@@ -2038,8 +2057,9 @@ public class UVNetwork implements LNetwork {
             Random thread_rng = node.getLocalRndGenerator();
 
             final var profile = node.getProfile();
-            final int max_channels = profile.getIntAttribute("max_channels");
-            final int min_channels = profile.getIntAttribute("min_channels");
+            var roleRange = paymentRoles != null && paymentRoles.scenario() != null ? paymentRoles.openings(node) : null;
+            final int max_channels = roleRange == null ? profile.getIntAttribute("max_channels") : roleRange.max();
+            final int min_channels = roleRange == null ? profile.getIntAttribute("min_channels") : roleRange.min();
             int target_channel_openings = thread_rng.nextInt(max_channels+1-min_channels)+min_channels;
             if (target_channel_openings>uvnodes.size()/2) target_channel_openings = uvnodes.size()/2;
 
@@ -2128,6 +2148,21 @@ public class UVNetwork implements LNetwork {
     public void generateInvoiceEvents(double rate, int blocks, int minAmount, int maxAmount, int maxFees) {
         if (isImportedObserverView()) throw new IllegalStateException("Use root-origin traffic in observer-view mode");
         runStandardBatch(rate, blocks, minAmount, maxAmount, maxFees, null);
+    }
+
+    /** Interactive experiment with the rate and invoice size law declared in the scenario. */
+    public void generateRoleInvoiceEvents(int blocks, int maxFees) {
+        if (!isBootstrapCompleted() || paymentRoles == null || paymentRoles.scenario() == null)
+            throw new IllegalStateException("Bootstrap a named-role scenario before generating role traffic");
+        var scenario = paymentRoles.scenario();
+        try {
+            generateInvoiceBatch("batch-" + (++batchSequence), scenario.rate, blocks, 1_000, scenario.maxAmount(),
+                    maxFees, DEFAULT_DRAIN_TIMEOUT_MS, null, null, null, true);
+            resume();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted role invoice batch", e);
+        }
     }
 
     public void generateRootInvoiceEvents(double rate, int blocks, int minAmount, int maxAmount, int maxFees) {

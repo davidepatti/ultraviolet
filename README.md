@@ -78,6 +78,8 @@ here different events, and the related block time:
 Also, as you can see when you refresh the menu hitting enter, the timechain is now up and running, and you can magically
 start and stop it (with the "t" command"), actually freezing the time flow.
 
+To experiment with payer, merchant, router and personal-user behavior, see [Configurable payment roles](docs/configurable-payment-roles.md). The example config controls channel opening targets, payment demand and forwarding fees and supports replaying multiple payment sequences from one opening.
+
 ### Showing Nodes
 
 
