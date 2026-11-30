@@ -34,6 +34,10 @@ build_dir="$(mktemp -d "${TMPDIR:-/tmp}/uv-determinism-build.XXXXXX")"
 trap 'rm -rf "$build_dir"' EXIT
 echo "Build directory: $build_dir"
 
+# Catch optional experiment dependencies leaking into the normal application build.
+find src -name '*.java' | sort > "$build_dir/core-sources.txt"
+javac --release "${JAVA_RELEASE:-24}" -d "$build_dir/core" @"$build_dir/core-sources.txt"
+
 sources_file="$build_dir/sources.txt"
 find src tests tools/experiments/java -name '*.java' | sort > "$sources_file"
 source_count="$(wc -l < "$sources_file" | tr -d ' ')"

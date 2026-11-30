@@ -44,13 +44,13 @@ public final class S50Test {
             ch.resolveNode(ch.getNode1PubKey()).setPending(1); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             ch.resolveNode(ch.getNode1PubKey()).setPending(0);
             var provenance = JsonObject.of("fixture", true);
-            var opening = stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "o", provenance);
+            var opening = stats.SettledChannelStateExporter.build(n.network, "fixture", "o", provenance);
             field(n.network, "activeMutations", 1); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             field(n.network, "activeMutations", 0);
             var receipt = n.network.initializeEvenSplitBalances(1234);
-            var balanced = stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "s50", provenance);
+            var balanced = stats.SettledChannelStateExporter.build(n.network, "fixture", "s50", provenance);
             check(opening.publicGraph().equals(balanced.publicGraph()) && opening.privateState().equals(balanced.privateState()));
-            check(balanced.equals(stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "s50", provenance)));
+            check(balanced.equals(stats.SettledChannelStateExporter.build(n.network, "fixture", "s50", provenance)));
             check(receipt.get("invoice_requests").equals(0));
             rejects(() -> n.network.initializeEvenSplitBalances(1234));
             n.network.resume();

@@ -105,9 +105,9 @@ public final class OpeningStateExporter {
         require(network.isPaused(), "Capture barrier not established");
         require(network.getUVNodeList().size() == network.getConfig().bootstrap_nodes, "Bootstrap node count mismatch");
         Records records = validateRecords(new ArrayList<>(network.getUVNodeList().values()));
-        JsonObject publicGraph = JsonObject.of("schema", "journal-a2-public-v1", "topology_id", topologyId,
+        JsonObject publicGraph = JsonObject.of("schema", "uv-opening-public-v2", "topology_id", topologyId,
                 "nodes", records.nodes(), "channels", records.channels(), "provenance", provenance);
-        JsonObject truth = JsonObject.of("schema", "journal-a2-truth-v1", "topology_id", topologyId,
+        JsonObject truth = JsonObject.of("schema", "uv-opening-truth-v2", "topology_id", topologyId,
                 "public_fingerprint", records.fingerprint(), "regime", "O", "draw", 0,
                 "allocation_seed", null, "settled", true, "channels", records.truth());
         return new Capture(publicGraph, truth);

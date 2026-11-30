@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from capture_formats import record_names
 from capture_files import REPO, canonical, create_json, read, require, sha, source_snapshot
 A2 = REPO.parent / "a2"
 
@@ -27,7 +28,7 @@ def output_path(a2, purpose, name):
 
 def validate_request(request, a2=A2):
     require(set(request) == {"schema", "purpose", "topology_id", "overrides"}, "Unknown request fields (load/commands unsupported)")
-    require(request["schema"] == "journal-a2-capture-request-v1", "Unsupported request schema")
+    require(request["schema"] == "uv-opening-capture-request-v2", "Unsupported request schema")
     require(request["purpose"] in ("acceptance", "study"), "Unknown capture purpose")
     key, overrides = request["topology_id"], request["overrides"]
     require(isinstance(key, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", key), "Invalid topology ID")
@@ -65,12 +66,13 @@ def validate_capture(directory):
     names = ("capture.json", "request.json", "public.json", "opening-truth.json", "expanded-config.json", "source-manifest.json", "source.zip")
     require(all((root / n).is_file() and not (root / n).is_symlink() for n in names), "Incomplete or redirected capture")
     receipt, request, public, truth, config, source = [read(root / n) for n in names[:-1]]
-    require(receipt["schema"] == "journal-a2-capture-receipt-v1" and receipt["repeated_capture_identical"] is True, "Missing completion check")
+    schema = record_names("opening", request["schema"])
+    require(receipt["schema"] == schema("capture-receipt") and receipt["repeated_capture_identical"] is True, "Missing completion check")
     for kind, name in (("public", "public.json"), ("opening_truth", "opening-truth.json")):
         require(receipt[kind + "_file"] == name and receipt[kind + "_sha256"] == sha((root / name).read_bytes()), "Capture file hash mismatch")
     require(receipt["expanded_config_file"] == "expanded-config.json", "Invalid expanded configuration path")
     require(set(public) == {"schema", "topology_id", "nodes", "channels", "provenance"}, "Public field separation failed")
-    require(public["schema"] == "journal-a2-public-v1" and truth["schema"] == "journal-a2-truth-v1", "Schema mismatch")
+    require(public["schema"] == schema("public") and truth["schema"] == schema("truth"), "Schema mismatch")
     require(public["topology_id"] == truth["topology_id"] == receipt["topology_id"] == request["topology_id"], "Topology identity mismatch")
     provenance = public["provenance"]
     require(provenance["pending_checked"] is True and provenance["capture_boundary"] == "fresh-bootstrap-terminal-workers-joined-v1", "Missing capture barrier")
@@ -90,7 +92,7 @@ def validate_capture(directory):
         require(cleanup_path.is_file() and not cleanup_path.is_symlink(), "Missing opening cleanup record")
         require(provenance["opening_cleanup_sha256"] == receipt["opening_cleanup_sha256"] == sha(cleanup_path.read_bytes()), "Opening cleanup hash mismatch")
         cleanup = read(cleanup_path)
-        require(cleanup["schema"] == "journal-a2-opening-cleanup-v1" and cleanup["topology_id"] == public["topology_id"]
+        require(cleanup["schema"] == schema("opening-cleanup") and cleanup["topology_id"] == public["topology_id"]
                 and cleanup["funded_channels_changed"] is False and cleanup["onchain_balances_changed"] is False, "Invalid opening cleanup boundary")
         for node, requests in cleanup["cancelled_unaccepted_requests"].items():
             require(node in public["nodes"] and isinstance(requests, dict), "Invalid cleanup node")

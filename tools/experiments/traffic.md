@@ -1,12 +1,12 @@
-# Journal O/T continuation and capture
+# Payment traffic and settled captures
 
-The dedicated `payment_traffic.py` launcher runs one fresh profile-generated opening and continues the **same in-memory network** through native invoice batches. It writes only inside the adjacent journal `b` workspace. It cannot load a saved state, randomize balances, run a stage automatically or train a model. The core sampler and lifecycle are shared with terminal and DSE execution; historical adapter schemas remain available.
+The dedicated `payment_traffic.py` launcher runs one fresh profile-generated opening and continues the **same in-memory network** through native invoice batches. Choose the planned study root with `--workspace` (default `../b`). It cannot load a saved state, randomize balances, run a stage automatically or train a model. The core sampler and lifecycle are shared with terminal and DSE execution; historical adapter schemas remain available.
 
 ## Lifecycle and accounting
 
 `PaymentTrafficRunner`, under `tools/experiments/java/`, captures a settled opening using the ordinary core lifecycle, checks the experiment's one-sided O constraint, explicitly selects LND, and continues the same network. Profiles, graph objects, balances, RNG state and invoice identities are not reset. Rejected channel openings resolve through the normal protocol; the historical opening-cleanup receipt is empty.
 
-`generateInvoiceBatch` supplies the configured synthetic sender and distinct-recipient law, inclusive integer amounts, rate rounding, per-request outcomes and shared drain boundary. Unique invoice identities, managed queued work, synchronized outcomes and HTLC resolution also apply to normal terminal and DSE execution. The adapter translates the generic `uv-invoice-batch-v1` receipt into the historical `journal-ot-invoices-v1` schema for its consumers.
+`generateInvoiceBatch` supplies the configured synthetic sender and distinct-recipient law, inclusive integer amounts, rate rounding, per-request outcomes and shared drain boundary. Unique invoice identities, managed queued work, synchronized outcomes and HTLC resolution also apply to normal terminal and DSE execution. The adapter translates the generic `uv-invoice-batch-v1` receipt into the versioned `uv-traffic-invoices-v2` schema for its consumers.
 
 See [shared simulation consistency](../../docs/simulation_consistency.md) and [HTLC resolution](../../docs/htlc-resolution.md) for lifecycle ownership, snapshot compatibility and the high-level model boundary. A resolved CLTV expiry is a valid failed attempt; a stopped-clock watchdog or unresolved integrity error still invalidates the trajectory. New receipts declare `htlc_resolution: "uv-shared-channel-htlc-v1"`; the verifier continues to reject timeout counters in historical receipts lacking that contract. New outcomes may differ from historical captures because the normal opening, identity and completion behavior has been corrected. Existing captures and provenance remain frozen.
 
@@ -20,14 +20,14 @@ The launcher archives the actual compiled sources/template/tools with hashes, ba
 
 ## Interface and execution boundaries
 
-Requests use `journal-ot-request-v1` with `purpose`, `topology_id`, integer opening `overrides` and `traffic`. Traffic declares the native rate, amount bounds, fees, explicit `lnd`, drain timeout and ordered `{id, blocks, requested}` batches. Acceptance is limited to 2–20 nodes, short bootstrap/traffic, at most 200 requests and an explicit bounded worker setting. This adapter retains its historical requirement for distinct amount bounds. The generic core supports equal bounds as an exact amount.
+Requests use `uv-traffic-request-v2` with `purpose`, `topology_id`, integer opening `overrides` and `traffic`. Traffic declares the native rate, amount bounds, fees, explicit `lnd`, drain timeout and ordered `{id, blocks, requested}` batches. Acceptance is limited to 2–20 nodes, short bootstrap/traffic, at most 200 requests and an explicit bounded worker setting. This adapter retains its historical requirement for distinct amount bounds. The generic core supports equal bounds as an exact amount.
 
 Pilot execution additionally requires an exact request in `b/configs/ot-pilot-plan.json`, 500 nodes/100 bootstrap blocks and the planned 50/200/750 native iterations. **No pilot roster is created by this implementation.** The six-network pilot is not run.
 
 Preview a tiny acceptance request from this checkout:
 
 ```sh
-python3 -B tools/experiments/payment_traffic.py --request ../b/validation/ot-implementation-2026-10-28/acceptance-request.json --name preview-ot
+python3 -B tools/experiments/payment_traffic.py --workspace ../b --request traffic-request-v2.json --name preview-ot
 ```
 
 Preview does not build, create an output directory or simulate. `--execute` explicitly starts that one request; `--java`, `--javac` and `--timeout` select existing tooling and the enclosing process deadline. No dependency installation occurs. Read-only verification of the final saved acceptance:

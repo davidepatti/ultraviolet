@@ -34,7 +34,7 @@ def create_json(path, value):
 def source_snapshot(repo=REPO):
     paths = sorted((set(repo.glob("src/**/*.java")) | set(repo.glob("tools/experiments/java/**/*.java"))) | {repo / "src/aliases.txt", repo / "uv_configs/template.properties",
                       repo / "uv_configs/four-roles.properties", repo / "uv_configs/structural.properties"}
-                   | set(repo.glob("tools/experiments/*.py")))
+                   | set(repo.glob("tools/experiments/recipes/*.json")) | set(repo.glob("tools/experiments/*.py")))
     require(all(p.is_file() and not p.is_symlink() for p in paths), "Source symlinks/missing files are unsupported")
     sources = {p.relative_to(repo).as_posix(): p.read_bytes() for p in paths}
     manifest = {name: sha(value) for name, value in sources.items()}
@@ -46,6 +46,6 @@ def source_snapshot(repo=REPO):
             entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.compress_type = zipfile.ZIP_DEFLATED
             stream.writestr(entry, value)
-    return sources, archive.getvalue(), {"schema": "journal-a2-source-v1", "base_commit": commit,
+    return sources, archive.getvalue(), {"schema": "uv-source-archive-v2", "base_commit": commit,
                                         "dirty": dirty, "files_sha256": manifest,
                                         "source_tree_sha256": sha(canonical(manifest))}

@@ -173,8 +173,8 @@ public class UVNetwork implements LNetwork {
     private boolean exactS50Attempted;
     private boolean exactS50Completed;
     private Map<String, Object> exactS50Receipt;
-    public static final String INITIAL_BRANCH_VERSION = "journal-initial-s50-branch-v2";
-    public static final String INITIAL_O_BRANCH_VERSION = "journal-initial-o-branch-v1";
+    public static final String EVEN_SPLIT_SNAPSHOT_VERSION = "uv-even-split-snapshot-v3";
+    public static final String OPENING_SNAPSHOT_VERSION = "uv-opening-snapshot-v2";
     private volatile PaymentRoles paymentRoles;           // Named-role assignments are reconstructed from the saved configuration.
     private final java.util.concurrent.ConcurrentLinkedQueue<Map<String, Object>> settledRoutes = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private volatile boolean routeLogEnabled;
@@ -230,9 +230,16 @@ public class UVNetwork implements LNetwork {
         private final boolean allocationHistoryKnown, exactS50Attempted, exactS50Completed;
         private final Map<String, Object> exactS50Receipt;
 
+        // A regular save may still carry the previous allocation-history metadata.
+        // Strict experiment restores independently check their producer and branch format.
+        private boolean hasAllocationHistory() {
+            return allocationHistoryKnown && (EVEN_SPLIT_SNAPSHOT_VERSION.equals(allocationVersion)
+                    || misc.LegacyFormats.hasAllocationMetadata(allocationVersion));
+        }
+
         private TopologySnapshotMetadata(TopologyMode topologyMode, String importedRootNodeGraph, long invoiceIdentity, Set<String> processedInvoices,
                 UVNetwork network, String branchSource, String branchState, String branchVersion) {
-            this.allocationVersion = INITIAL_BRANCH_VERSION;
+            this.allocationVersion = EVEN_SPLIT_SNAPSHOT_VERSION;
             this.allocationHistoryKnown = network.allocationHistoryKnown;
             this.exactS50Attempted = network.exactS50Attempted;
             this.exactS50Completed = network.exactS50Completed;
@@ -1631,14 +1638,14 @@ public class UVNetwork implements LNetwork {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
         withSettledState(() -> {
             requireUnilateralOpening();
-            saveStatus(filename, sourceSha256, openingFingerprint(), INITIAL_O_BRANCH_VERSION);
+            saveStatus(filename, sourceSha256, openingFingerprint(), OPENING_SNAPSHOT_VERSION);
             return null;
         });
     }
 
     public boolean loadOpeningSnapshot(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
-        return loadStatus(filename, SnapshotConfigPolicy.RESTORE_SAVED, sourceSha256, INITIAL_O_BRANCH_VERSION);
+        return loadStatus(filename, SnapshotConfigPolicy.RESTORE_SAVED, sourceSha256, OPENING_SNAPSHOT_VERSION);
     }
 
     public String openingFingerprint() {
@@ -1704,7 +1711,7 @@ public class UVNetwork implements LNetwork {
     }
 
     private void saveStatus(String filename, String branchSource, String branchState) {
-        saveStatus(filename, branchSource, branchState, INITIAL_BRANCH_VERSION);
+        saveStatus(filename, branchSource, branchState, EVEN_SPLIT_SNAPSHOT_VERSION);
     }
 
     private void saveStatus(String filename, String branchSource, String branchState, String branchVersion) {
@@ -1745,7 +1752,7 @@ public class UVNetwork implements LNetwork {
     public boolean loadStatus(String file, SnapshotConfigPolicy configPolicy) { return loadStatus(file, configPolicy, null); }
 
     private boolean loadStatus(String file, SnapshotConfigPolicy configPolicy, String expectedBranchSource) {
-        return loadStatus(file, configPolicy, expectedBranchSource, INITIAL_BRANCH_VERSION);
+        return loadStatus(file, configPolicy, expectedBranchSource, EVEN_SPLIT_SNAPSHOT_VERSION);
     }
 
     private boolean loadStatus(String file, SnapshotConfigPolicy configPolicy, String expectedBranchSource, String expectedBranchVersion) {
@@ -1756,8 +1763,8 @@ public class UVNetwork implements LNetwork {
         PaymentRoles restoredRoles = null;
         try {
             loadedStatus = readStatusSnapshot(file);
-            if (expectedBranchSource != null && INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion)) {
-                if (!INITIAL_O_BRANCH_VERSION.equals(loadedStatus.branchVersion) || !expectedBranchSource.equals(loadedStatus.branchSource)
+            if (expectedBranchSource != null && OPENING_SNAPSHOT_VERSION.equals(expectedBranchVersion)) {
+                if (!OPENING_SNAPSHOT_VERSION.equals(loadedStatus.branchVersion) || !expectedBranchSource.equals(loadedStatus.branchSource)
                         || !loadedStatus.allocationHistoryKnown || loadedStatus.exactS50Attempted || loadedStatus.exactS50Completed
                         || loadedStatus.exactS50Receipt != null || loadedStatus.invoiceIdentity != 0 || !loadedStatus.processedInvoices.isEmpty()
                         || loadedStatus.topologyMode != TopologyMode.SIMULATED_DISTRIBUTED || loadedStatus.importedRootNodeGraph != null) {
@@ -1768,8 +1775,8 @@ public class UVNetwork implements LNetwork {
                         loadedStatus.random, loadedStatus.topologyMode.name(), loadedStatus.importedRootNodeGraph, null);
                 if (!state.equals(loadedStatus.branchState)) throw new InvalidObjectException("Initial O branch state/order fingerprint mismatch");
             } else if (expectedBranchSource != null) {
-                if (!INITIAL_BRANCH_VERSION.equals(expectedBranchVersion)) throw new InvalidObjectException("Unknown branch version");
-                if (!INITIAL_BRANCH_VERSION.equals(loadedStatus.branchVersion) || !expectedBranchSource.equals(loadedStatus.branchSource)
+                if (!EVEN_SPLIT_SNAPSHOT_VERSION.equals(expectedBranchVersion)) throw new InvalidObjectException("Unknown branch version");
+                if (!EVEN_SPLIT_SNAPSHOT_VERSION.equals(loadedStatus.branchVersion) || !expectedBranchSource.equals(loadedStatus.branchSource)
                         || !loadedStatus.allocationHistoryKnown || !loadedStatus.exactS50Attempted || !loadedStatus.exactS50Completed
                         || loadedStatus.invoiceIdentity != 0 || !loadedStatus.processedInvoices.isEmpty()
                         || loadedStatus.topologyMode != TopologyMode.SIMULATED_DISTRIBUTED || loadedStatus.importedRootNodeGraph != null) {
@@ -1845,7 +1852,7 @@ public class UVNetwork implements LNetwork {
             processedInvoices.addAll(loadedStatus.processedInvoices);
             validateSettledState();
             settledRoutes.clear();
-            if (expectedBranchSource != null && !(INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion) ? openingFingerprint() : evenSplitOpeningFingerprint()).equals(loadedStatus.branchState)) {
+            if (expectedBranchSource != null && !(OPENING_SNAPSHOT_VERSION.equals(expectedBranchVersion) ? openingFingerprint() : evenSplitOpeningFingerprint()).equals(loadedStatus.branchState)) {
                 throw new IllegalStateException("Bound branch differs after restoration");
             }
         } catch (Error error) {
@@ -1915,7 +1922,7 @@ public class UVNetwork implements LNetwork {
                     loadedImportedRootNodeGraph
             );
             if (snapshotMetadata != null) {
-                loaded.allocationHistoryKnown = INITIAL_BRANCH_VERSION.equals(snapshotMetadata.allocationVersion) && snapshotMetadata.allocationHistoryKnown;
+                loaded.allocationHistoryKnown = snapshotMetadata.hasAllocationHistory();
                 loaded.exactS50Attempted = snapshotMetadata.exactS50Attempted;
                 loaded.exactS50Completed = snapshotMetadata.exactS50Completed;
                 loaded.exactS50Receipt = copyS50Receipt(snapshotMetadata.exactS50Receipt);

@@ -54,7 +54,7 @@ public final class EvenSplitOpeningState {
     public static Map<String,Object> describe(UVConfig config,UVTimechain clock,Map<String,UVNode> nodes,Random random,
             String topology,String root,Map<String,Object> receipt){
         var result=new TreeMap<String,Object>();
-        result.put("version",UVNetwork.INITIAL_BRANCH_VERSION);result.put("effective_config",digest(config.getEffectiveSettings()));
+        result.put("version",UVNetwork.EVEN_SPLIT_SNAPSHOT_VERSION);result.put("effective_config",digest(config.getEffectiveSettings()));
         result.put("profiles",digest(config.getNodeProfiles()));result.put("timechain",digest(clock));result.put("native_random",digest(random));
         result.put("topology",topology);result.put("imported_root",root);result.put("allocation_receipt",digest(receipt));
         var components=new TreeMap<String,Object>();

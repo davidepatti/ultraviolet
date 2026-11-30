@@ -34,6 +34,9 @@ public final class OpeningCaptureRunner {
                 throw new IllegalArgumentException("Expected a topology ID and run directory");
             }
             Path output = CaptureFiles.runDirectory(args[1]);
+            var request = CaptureFiles.read(output.resolve("request.json"));
+            if (!"uv-opening-capture-request-v2".equals(request.get("schema")) || !args[0].equals(request.get("topology_id")))
+                throw new IllegalArgumentException("Opening request schema or topology ID mismatch");
             JsonObject source;
             try (var reader = Files.newBufferedReader(output.resolve("source-manifest.json"))) {
                 source = Json.parseObject(reader);
@@ -46,7 +49,7 @@ public final class OpeningCaptureRunner {
             network = new UVNetwork(config);
             network.bootstrapNetwork();
             network.pauseAndDrain(30_000);
-            byte[] cleanup = bytes(JsonObject.of("schema", "journal-a2-opening-cleanup-v1",
+            byte[] cleanup = bytes(JsonObject.of("schema", "uv-opening-opening-cleanup-v2",
                     "topology_id", args[0], "cancelled_unaccepted_requests", java.util.Map.of(),
                     "funded_channels_changed", false, "onchain_balances_changed", false));
             create(output.resolve("opening-cleanup.json"), cleanup);
@@ -69,7 +72,7 @@ public final class OpeningCaptureRunner {
             create(output.resolve("public.json"), pub);
             create(output.resolve("opening-truth.json"), truth);
             // Completion marker is written last. Partial/failed outputs are never valid captures.
-            JsonObject receipt = JsonObject.of("schema", "journal-a2-capture-receipt-v1",
+            JsonObject receipt = JsonObject.of("schema", "uv-opening-capture-receipt-v2",
                     "topology_id", args[0], "public_file", "public.json", "public_sha256", CryptoKit.sha256Hex(pub),
                     "opening_truth_file", "opening-truth.json", "opening_truth_sha256", CryptoKit.sha256Hex(truth),
                     "expanded_config_file", "expanded-config.json", "public_fingerprint", first.openingTruth().get("public_fingerprint"),

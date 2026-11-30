@@ -1,6 +1,7 @@
 package network;
 
 import misc.UVConfig;
+import misc.LegacyFormats;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,8 +40,7 @@ public final class RoleScenario {
     RoleScenario(UVConfig config) {
         var remaining = new TreeMap<>(config.getEffectiveSettings());
         for (var key : remaining.keySet()) {
-            if (key.startsWith("journal.roles.")
-                    || key.equals("base_fee_set") || key.matches("profile\\.[^.]+\\.(min|max|mean|median)_ppm_fee"))
+            if (LegacyFormats.retiredRoleSetting(key))
                 throw new IllegalArgumentException("Unsupported setting " + key
                         + ". Define roles and forwarding policies in the scenario properties.");
         }

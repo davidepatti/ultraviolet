@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from capture_formats import record_names
 from capture_files import canonical, create_json, read, require, sha, source_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,7 +28,7 @@ def validate_attempt_accounting(report, success, resolution_model=None):
 
 def validate_request(request, b=B):
     require(set(request) == {'schema', 'purpose', 'topology_id', 'overrides', 'traffic'}, 'Unexpected O/T request fields')
-    require(request['schema'] == 'journal-ot-request-v1' and request['purpose'] in ('acceptance', 'pilot'), 'Unsupported O/T request')
+    require(request['schema'] == 'uv-traffic-request-v2' and request['purpose'] in ('acceptance', 'pilot'), 'Unsupported O/T request')
     require(isinstance(request['topology_id'], str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', request['topology_id']), 'Invalid topology identity')
     o, t = request['overrides'], request['traffic']
     require(isinstance(o, dict) and all(type(v) is int and 0 < v < 2**31 for v in o.values()), 'Positive integer overrides required')
@@ -96,11 +97,12 @@ def validate_trajectory(directory):
         require((root / name).is_file() and not (root / name).is_symlink(), 'Incomplete trajectory: ' + name)
     receipt, request, source, config, cleanup = [read(root / n) for n in
         ('trajectory.json', 'request.json', 'source-manifest.json', 'expanded-config.json', 'opening-cleanup.json')]
-    require(receipt['schema'] == 'journal-ot-trajectory-v1' and receipt['settled'] is True, 'Invalid completion receipt')
-    require(request['schema'] == 'journal-ot-request-v1' and source['schema'] == 'journal-ot-source-v1', 'Invalid schemas')
+    schema = record_names("traffic", request["schema"])
+    require(receipt['schema'] == schema("trajectory") and receipt['settled'] is True, 'Invalid completion receipt')
+    require(request['schema'] == schema("request") and source['schema'] == schema("source"), 'Invalid schemas')
     require(receipt['topology_id'] == request['topology_id'], 'Parent mismatch')
     provenance = receipt['provenance']
-    require(provenance['pending_checked'] is True and provenance['capture_boundary'] == 'journal-ot-joined-settled-v1'
+    require(provenance['pending_checked'] is True and provenance['capture_boundary'] == schema("joined-settled")
             and provenance['pathfinder'] == request['traffic']['pathfinder'] == 'lnd', 'Missing settled/LND contract')
     for key, name in (('request', 'request.json'), ('expanded_config', 'expanded-config.json'),
                       ('source_manifest', 'source-manifest.json'), ('opening_cleanup', 'opening-cleanup.json')):
@@ -115,7 +117,7 @@ def validate_trajectory(directory):
         require(len(archive.namelist()) == len(set(archive.namelist())) and set(archive.namelist()) == set(source['files_sha256']), 'Source inventory mismatch')
         for name, digest in source['files_sha256'].items():
             require(not Path(name).is_absolute() and '..' not in Path(name).parts and sha(archive.read(name)) == digest, 'Source archive mismatch')
-    require(cleanup['schema'] == 'journal-ot-opening-cleanup-v1' and cleanup['funded_channels_changed'] is False
+    require(cleanup['schema'] == schema("opening-cleanup") and cleanup['funded_channels_changed'] is False
             and cleanup['onchain_balances_changed'] is False, 'Invalid opening reconciliation')
     expected_names = ['o'] + [b['id'] for b in request['traffic']['batches']]
     require([r['checkpoint'] for r in receipt['checkpoints']] == expected_names, 'Checkpoint order mismatch')
@@ -126,14 +128,14 @@ def validate_trajectory(directory):
         require(re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', name), 'Unsafe checkpoint ID')
         d = root / 'checkpoints' / name
         file_hash(d, 'capture.json', entry['receipt_sha256']); cp = read(d / 'capture.json')
-        require(cp['schema'] == 'journal-ot-checkpoint-v1' and cp['settled'] is True and cp['repeated_capture_identical'] is True
+        require(cp['schema'] == schema("checkpoint") and cp['settled'] is True and cp['repeated_capture_identical'] is True
                 and cp['topology_id'] == request['topology_id'] and cp['checkpoint'] == name, 'Invalid checkpoint identity/boundary')
         expected_files = {'public.json', 'truth.json', 'private.json'} | ({'invoices.json'} if index else set())
         require(set(cp['files_sha256']) == expected_files, 'Unexpected checkpoint artifact inventory')
         for filename, digest in cp['files_sha256'].items(): file_hash(d, filename, digest)
         pub, truth, private = [read(d / x) for x in ('public.json', 'truth.json', 'private.json')]
-        require(set(pub) == {'schema', 'topology_id', 'nodes', 'channels'} and pub['schema'] == 'journal-ot-public-v1', 'Public/private separation')
-        require(truth['schema'] == 'journal-ot-truth-v1' and private['schema'] == 'journal-ot-private-v1'
+        require(set(pub) == {'schema', 'topology_id', 'nodes', 'channels'} and pub['schema'] == schema("public"), 'Public/private separation')
+        require(truth['schema'] == schema("truth") and private['schema'] == schema("private")
                 and pub['topology_id'] == truth['topology_id'] == private['topology_id'] == request['topology_id'], 'State schema/identity mismatch')
         require(truth['checkpoint'] == name and truth['provenance'] == provenance and truth['settled'] is True, 'Truth provenance mismatch')
         nodes, channels = pub['nodes'], pub['channels']
@@ -176,7 +178,7 @@ def validate_trajectory(directory):
             batch = read(d / 'invoices.json'); planned = request['traffic']['batches'][index-1]; traffic = request['traffic']
             p2p_pool = config['bootstrap_nodes'] if 2*config['bootstrap_nodes'] <= config['max_threads'] else config['max_threads']//2
             require(batch['invoice_pool_size'] == config['max_threads']-p2p_pool and batch['invoice_pool_size'] > 0, 'Effective invoice pool mismatch')
-            require(batch['schema'] == 'journal-ot-invoices-v1' and batch['batch_id'] == name and batch['settled'] is True
+            require(batch['schema'] == schema("invoices") and batch['batch_id'] == name and batch['settled'] is True
                     and batch['infrastructure_failure'] is None and batch['generator_iterations'] == planned['blocks'], 'Invalid batch receipt')
             for k in ('node_events_per_block','min_amount_sat','max_amount_sat','max_fees_sat'):
                 require(batch[k] == traffic[k], 'Traffic setting mismatch')
@@ -213,7 +215,7 @@ def validate_trajectory(directory):
 
 def capture(request, output, javac, java, timeout):
     sources, archive, source = source_snapshot(REPO)
-    source['schema'] = 'journal-ot-source-v1'
+    source['schema'] = 'uv-traffic-source-v2'
     output.parent.mkdir(parents=True, exist_ok=True); output.mkdir()
     create_json(output/'request.json', request); (output/'source.zip').write_bytes(archive)
     source.update(source_archive_sha256=sha(archive), release=24,

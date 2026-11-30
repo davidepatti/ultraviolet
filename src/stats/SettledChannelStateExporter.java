@@ -102,14 +102,6 @@ public final class SettledChannelStateExporter {
     }
 
     public static Capture build(UVNetwork network, String topologyId, String checkpoint, JsonObject provenance) {
-        return build(network, topologyId, checkpoint, provenance, "journal-ot");
-    }
-
-    public static Capture buildEvenSplit(UVNetwork network, String topologyId, String checkpoint, JsonObject provenance) {
-        return build(network, topologyId, checkpoint, provenance, "journal-s50");
-    }
-
-    private static Capture build(UVNetwork network, String topologyId, String checkpoint, JsonObject provenance, String prefix) {
         require(network.isPaused(), "Settled traffic capture barrier not established");
         require(network.getUVNodeList().size() == network.getConfig().bootstrap_nodes, "Bootstrap node count mismatch");
         Records records = validateRecords(new ArrayList<>(network.getUVNodeList().values()));
@@ -125,13 +117,13 @@ public final class SettledChannelStateExporter {
                         "b_cltv", channel.getPolicy(channel.getNode2PubKey()).getCLTVDelta()));
             }
         }
-        JsonObject privateState = JsonObject.of("schema", prefix + "-private-v1", "topology_id", topologyId,
+        JsonObject privateState = JsonObject.of("schema", "uv-settled-private-v2", "topology_id", topologyId,
                 "profiles", profiles, "routing_policies", policies);
         String structuralHash = CryptoKit.sha256Hex(Json.canonical(JsonObject.of("public_fingerprint", records.fingerprint(),
                 "private_state", privateState)).getBytes(StandardCharsets.UTF_8));
-        JsonObject publicGraph = JsonObject.of("schema", prefix + "-public-v1", "topology_id", topologyId,
+        JsonObject publicGraph = JsonObject.of("schema", "uv-settled-public-v2", "topology_id", topologyId,
                 "nodes", records.nodes(), "channels", records.channels());
-        JsonObject truth = JsonObject.of("schema", prefix + "-truth-v1", "topology_id", topologyId,
+        JsonObject truth = JsonObject.of("schema", "uv-settled-truth-v2", "topology_id", topologyId,
                 "checkpoint", checkpoint, "public_fingerprint", records.fingerprint(),
                 "structural_fingerprint", structuralHash, "settled", true,
                 "channels", records.truth(), "provenance", provenance);

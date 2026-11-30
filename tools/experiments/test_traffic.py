@@ -16,14 +16,14 @@ class TrafficRequestTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.b = Path(temporary.name).resolve()/'gnn-lightning-journal/b'
+        self.b = Path(temporary.name).resolve()/'independent-study/traffic'
         self.b.mkdir(parents=True)
         (self.b/'minimal-o-t-pilot.md').write_text('handcrafted test workspace')
         preflight = self.b.parent/'a2/preflight'
         preflight.mkdir(parents=True)
         for stage in ('pilot', 'main'):
             (preflight/(stage+'-plan.json')).write_text('{"topologies": []}')
-        self.request = {'schema':'journal-ot-request-v1', 'purpose':'acceptance',
+        self.request = {'schema':'uv-traffic-request-v2', 'purpose':'acceptance',
             'topology_id':'acceptance-ot-fixture',
             'overrides':{'bootstrap_nodes':6,'bootstrap_blocks':10,'seed':727,'max_threads':16},
             'traffic':{'node_events_per_block':1,'min_amount_sat':1000,'max_amount_sat':100000,
@@ -73,7 +73,7 @@ class TrafficRequestTests(unittest.TestCase):
     def test_destination_and_no_overwrite(self):
         with self.assertRaises(ValueError): ot.output_path(ot.B,'acceptance','../b2c')
         with tempfile.TemporaryDirectory() as tmp:
-            b=Path(tmp).resolve()/'gnn-lightning-journal/b';b.mkdir(parents=True);(b/'minimal-o-t-pilot.md').write_text('fixture')
+            b=Path(tmp).resolve()/'independent-study/traffic';b.mkdir(parents=True);(b/'minimal-o-t-pilot.md').write_text('fixture')
             dest=ot.output_path(b,'acceptance','new');dest.mkdir(parents=True)
             with self.assertRaisesRegex(ValueError,'Overwrite'):ot.output_path(b,'acceptance','new')
             shutil.rmtree(b/'validation');(b/'validation').symlink_to(Path(tmp),target_is_directory=True)

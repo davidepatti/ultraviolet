@@ -46,7 +46,7 @@ public final class PaymentTrafficRunner {
     }
 
     private static JsonObject legacyBatch(JsonObject batch) {
-        batch.put("schema", "journal-ot-invoices-v1");
+        batch.put("schema", "uv-traffic-invoices-v2");
         return batch;
     }
 
@@ -70,7 +70,7 @@ public final class PaymentTrafficRunner {
         if (network.getLastInvoiceBatch() != null) {
             hashes.put("invoices.json", create(directory.resolve("invoices.json"), legacyBatch(network.getLastInvoiceBatch().snapshot())));
         }
-        JsonObject receipt = of("schema", "journal-ot-checkpoint-v1", "topology_id", topology,
+        JsonObject receipt = of("schema", "uv-traffic-checkpoint-v2", "topology_id", topology,
                 "checkpoint", name, "cumulative_requests", cumulative, "files_sha256", hashes,
                 "public_fingerprint", first.truth().get("public_fingerprint"),
                 "structural_fingerprint", structure, "repeated_capture_identical", true,
@@ -87,7 +87,7 @@ public final class PaymentTrafficRunner {
             if (args.length != 1) throw new IllegalArgumentException("Expected a run directory");
             output = CaptureFiles.runDirectory(args[0]);
             JsonObject request = read(output.resolve("request.json")), source = read(output.resolve("source-manifest.json"));
-            if (!"journal-ot-request-v1".equals(request.get("schema"))) throw new IllegalArgumentException("Wrong O/T request");
+            if (!"uv-traffic-request-v2".equals(request.get("schema"))) throw new IllegalArgumentException("Wrong O/T request");
             String topology = (String) request.get("topology_id");
             JsonObject traffic = (JsonObject) request.get("traffic");
             JsonArray batches = (JsonArray) traffic.get("batches");
@@ -100,7 +100,7 @@ public final class PaymentTrafficRunner {
             network.bootstrapNetwork();
             network.pauseAndDrain(drainMillis);
             OpeningStateExporter.validateRecords(new ArrayList<>(network.getUVNodeList().values()));
-            String cleanupHash = create(output.resolve("opening-cleanup.json"), of("schema", "journal-ot-opening-cleanup-v1",
+            String cleanupHash = create(output.resolve("opening-cleanup.json"), of("schema", "uv-traffic-opening-cleanup-v2",
                     "cancelled_unaccepted_requests", java.util.Map.of(),
                     "funded_channels_changed", false, "onchain_balances_changed", false));
             for (var node : network.getUVNodeList().values()) {
@@ -113,7 +113,7 @@ public final class PaymentTrafficRunner {
                     "source_dirty", source.get("dirty"), "source_manifest_sha256", sha256Hex(Files.readAllBytes(output.resolve("source-manifest.json"))),
                     "request_sha256", sha256Hex(Files.readAllBytes(output.resolve("request.json"))),
                     "expanded_config_sha256", configHash, "opening_cleanup_sha256", cleanupHash,
-                    "capture_boundary", "journal-ot-joined-settled-v1", "pending_checked", true,
+                    "capture_boundary", "uv-traffic-joined-settled-v2", "pending_checked", true,
                     "pathfinder", "lnd", "created_at_utc", Instant.now().toString());
             JsonArray checkpoints = new JsonArray();
             var opening = checkpoint(network, output, topology, "o", 0, provenance, null);
@@ -134,7 +134,7 @@ public final class PaymentTrafficRunner {
                 checkpoint(network, output, topology, name, cumulative, provenance, structural);
                 checkpoints.add(of("checkpoint", name, "receipt_sha256", sha256Hex(Files.readAllBytes(output.resolve("checkpoints/" + name + "/capture.json")))));
             }
-            complete(output.resolve("trajectory.json"), of("schema", "journal-ot-trajectory-v1", "topology_id", topology,
+            complete(output.resolve("trajectory.json"), of("schema", "uv-traffic-trajectory-v2", "topology_id", topology,
                     "provenance", provenance, "checkpoints", checkpoints, "total_requests", cumulative, "settled", true));
             System.out.println("Payment traffic trajectory complete: " + topology + "; requests=" + cumulative);
             code = 0;
@@ -142,7 +142,7 @@ public final class PaymentTrafficRunner {
             error.printStackTrace(System.err);
             if (output != null && Files.isRegularFile(output.resolve("request.json"))) {
                 try {
-                    create(output.resolve("failure.json"), of("schema", "journal-ot-failure-v1", "error", error.toString(),
+                    create(output.resolve("failure.json"), of("schema", "uv-traffic-failure-v2", "error", error.toString(),
                             "unsettled_state", network == null ? null : network.unsettledState(),
                             "last_batch", network == null || network.getLastInvoiceBatch() == null ? null : legacyBatch(network.getLastInvoiceBatch().snapshot())));
                 } catch (Exception recordingError) { recordingError.printStackTrace(System.err); }

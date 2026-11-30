@@ -25,7 +25,8 @@ def main():
     args = parser.parse_args()
     require(args.timeout > 0, "Timeout must be positive")
     opening = args.command == "open"
-    out = args.output.resolve()
+    out = args.output.absolute()
+    require(out == out.resolve() and not out.is_symlink(), "Output directory redirects through a symlink")
     sources, archive, manifest = source_snapshot()
     if opening:
         config = args.scenario.resolve(strict=True)
@@ -73,7 +74,7 @@ def main():
             request.update(allocation="o", branch_id=out.name, common_path=str(common), schedule_path=str(schedule),
                            schedule_sha256=sha(schedule.read_bytes()))
         create_json(out / "request.json", request)
-        subprocess.run([*java, "RoleTrafficRunner", mode], cwd=runtime, check=True, timeout=args.timeout)
+        subprocess.run([*java, "RoleTrafficRunner", mode, str(out)], cwd=runtime, check=True, timeout=args.timeout)
     if opening:
         require((out / "opening.properties").is_file(), "Expected a configuration with named roles")
     print(out / "complete.json")

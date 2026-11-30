@@ -82,7 +82,7 @@ public final class PaymentRoles {
 
     public Map<String, Object> description() {
         var result = new TreeMap<String, Object>();
-        result.put("version", "journal-payment-roles-v2");
+        result.put("version", "uv-payment-roles-v3");
         var names = scenario.names;
         result.put("names", names);
         result.put("seed", scenario.seed);

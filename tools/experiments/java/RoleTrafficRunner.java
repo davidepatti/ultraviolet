@@ -93,11 +93,9 @@ public final class RoleTrafficRunner {
         int code = 1;
         UVNetwork n = null;
         try {
-            check(args.length == 1 && Set.of("bootstrap", "branch").contains(args[0]), "Mode required: bootstrap|branch");
+            check(args.length == 2 && Set.of("bootstrap", "branch").contains(args[0]), "Expected bootstrap or branch, followed by a run directory");
             String mode = args[0];
-            Path runtime = Path.of("").toRealPath();
-            check(runtime.getFileName().toString().equals("runtime"), "Runtime directory required");
-            Path out = runtime.getParent();
+            Path out = runDirectory(args[1]);
             var request = read(out.resolve("request.json"));
             check(!request.containsKey("fee_spec"), "Forwarding policies are defined in the opening properties; remove fee_spec");
             var source = read(out.resolve("source-manifest.json"));

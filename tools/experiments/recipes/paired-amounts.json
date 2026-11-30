@@ -1,0 +1,10 @@
+{
+  "opening": {"nodes": 500, "blocks": 100, "max_threads": 128},
+  "requests_per_node_per_block": 0.02,
+  "max_fee_sat": 1000,
+  "amount_fields": {"control": "small_amount_sat", "mixture": "mixture_amount_sat"},
+  "segments": [
+    {"checkpoint": "e5", "blocks": 250, "requests": 2500},
+    {"checkpoint": "e20", "blocks": 750, "requests": 7500}
+  ]
+}

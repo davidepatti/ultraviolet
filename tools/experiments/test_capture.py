@@ -17,7 +17,7 @@ def put(path, value):
 
 
 def fixture(root):
-    request = {"schema": "journal-a2-capture-request-v1", "purpose": "acceptance", "topology_id": "acceptance-fixture",
+    request = {"schema": "uv-opening-capture-request-v2", "purpose": "acceptance", "topology_id": "acceptance-fixture",
                "overrides": {"bootstrap_nodes": 2, "bootstrap_blocks": 3, "seed": 727}}
     config = dict(request["overrides"], logfile="simulator.log")
     put(root / "request.json", request)
@@ -31,7 +31,7 @@ def fixture(root):
               "source_archive_sha256": capture.sha((root / "source.zip").read_bytes())}
     put(root / "source-manifest.json", source)
     policy = {"fee_base_msat": 100, "fee_rate_milli_msat": 200}
-    public = {"schema": "journal-a2-public-v1", "topology_id": request["topology_id"], "nodes": ["a", "b"],
+    public = {"schema": "uv-opening-public-v2", "topology_id": request["topology_id"], "nodes": ["a", "b"],
               "channels": [{"channel_id": "c1", "a": "a", "b": "b", "capacity_sat": 10000,
                             "a_to_b": policy, "b_to_a": policy}],
               "provenance": {"capture_id": "fixture", "bootstrap_seed": 727, "uv_commit": "a" * 40,
@@ -41,13 +41,13 @@ def fixture(root):
                              "pending_checked": True, "warnings": ["fixture"],
                              "capture_boundary": "fresh-bootstrap-terminal-workers-joined-v1"}}
     fingerprint = capture.sha(capture.canonical({k: public[k] for k in ("nodes", "channels")}))
-    truth = {"schema": "journal-a2-truth-v1", "topology_id": request["topology_id"], "public_fingerprint": fingerprint,
+    truth = {"schema": "uv-opening-truth-v2", "topology_id": request["topology_id"], "public_fingerprint": fingerprint,
              "regime": "O", "draw": 0, "allocation_seed": None, "settled": True,
              "channels": [{"channel_id": "c1", "balance_a_sat": 10000, "balance_b_sat": 0,
                            "reserve_sat": 100, "pending_a_sat": 0, "pending_b_sat": 0}]}
     put(root / "public.json", public)
     put(root / "opening-truth.json", truth)
-    receipt = {"schema": "journal-a2-capture-receipt-v1", "topology_id": request["topology_id"],
+    receipt = {"schema": "uv-opening-capture-receipt-v2", "topology_id": request["topology_id"],
                "repeated_capture_identical": True, "expanded_config_file": "expanded-config.json",
                "public_fingerprint": fingerprint, "source_manifest_sha256": public["provenance"]["source_manifest_sha256"]}
     for key, name in (("public", "public.json"), ("opening_truth", "opening-truth.json")):
@@ -103,7 +103,7 @@ class CaptureTests(unittest.TestCase):
             capture.validate_capture(self.root)
 
     def add_cleanup(self):
-        cleanup = {"schema": "journal-a2-opening-cleanup-v1", "topology_id": self.request["topology_id"],
+        cleanup = {"schema": "uv-opening-opening-cleanup-v2", "topology_id": self.request["topology_id"],
                    "cancelled_unaccepted_requests": {}, "funded_channels_changed": False, "onchain_balances_changed": False}
         put(self.root / "opening-cleanup.json", cleanup)
         digest = capture.sha((self.root / "opening-cleanup.json").read_bytes())
