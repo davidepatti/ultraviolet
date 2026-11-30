@@ -116,7 +116,7 @@ The built-in template defines `small`, `medium`, `hub`, and `default`. The `defa
 | `min_channels`, `max_channels` | Range for the target number of channel openings. |
 | `min_channel_size`, `max_channel_size` | Bounds for sampled channel sizes. |
 | `median_channel_size`, `mean_channel_size` | Shape parameters for channel-size sampling. |
-| `role_<name>` | Probability of a configured operator role conditional on this profile. |
+| `role_probability.<name>` | Probability of a configured operator role conditional on this profile. |
 
 The default scenario includes four operator roles. Each synthetic node draws its forwarding fees from the named policies for its assigned role. To define a new population, include the structural base and declare a role registry, assignment probabilities and behavior. [Configurable payment roles](configurable-payment-roles.md)
 

@@ -145,7 +145,7 @@ class DseWizardCreateTest(unittest.TestCase):
             form = {
                 "token": [wizard.SESSION_TOKEN],
                 "parameter_count": ["1"],
-                "name_0": ["journal.roles.names"],
+                "name_0": ["role.names"],
                 "include_0": ["on"],
                 "values_0": ['"payer,merchant,router"'],
                 "dse_json_path": [str(output)],
@@ -155,7 +155,7 @@ class DseWizardCreateTest(unittest.TestCase):
             output_path, payload = wizard.save_dse_from_form(form)
 
         self.assertEqual(output_path.resolve(), output.resolve())
-        self.assertEqual(payload["parameters"]["journal.roles.names"], ["payer,merchant,router"])
+        self.assertEqual(payload["parameters"]["role.names"], ["payer,merchant,router"])
 
     def test_unquoted_commas_build_cartesian_values(self) -> None:
         values = wizard.parse_json_values("1, 7")
@@ -239,7 +239,7 @@ class DseWizardCreateTest(unittest.TestCase):
         state = wizard.WizardState(
             properties_path=wizard.DEFAULT_PROPERTIES,
             dse_json_path=wizard.DEFAULT_DSE_JSON,
-            parameters={"seed": "1", "journal.roles.names": "payer,merchant,router"},
+            parameters={"seed": "1", "role.names": "payer,merchant,router"},
             selected_parameters={"seed": [1, 7]},
             experiment={"name": "x", "commands": ["boot"], "outputs": ["network"]},
             value_text_overrides={},

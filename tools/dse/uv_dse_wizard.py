@@ -849,7 +849,7 @@ def parameter_category(name: str) -> str:
         return "Simulation Time"
     if name.startswith("bootstrap_"):
         return "Bootstrap"
-    if name.startswith(("role.", "journal.roles.", "demand.")):
+    if name.startswith(("role.", "demand.")):
         return "Operator Roles"
     if name.startswith("fee_policy."):
         return "Forwarding Fees"

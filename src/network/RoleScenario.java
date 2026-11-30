@@ -24,6 +24,8 @@ public final class RoleScenario {
     public record Endpoints(String sender, String recipient) {}
 
     final List<String> names;
+    final long seed;
+    final Map<String, double[]> probabilities = new TreeMap<>();
     final double[] peerWeights;
     private final List<Map<String, Range>> openings = new ArrayList<>();
     private final List<LNChannel.Policy> policies = new ArrayList<>();
@@ -37,14 +39,25 @@ public final class RoleScenario {
     RoleScenario(UVConfig config) {
         var remaining = new TreeMap<>(config.getEffectiveSettings());
         for (var key : remaining.keySet()) {
-            if ((key.startsWith("journal.roles.") && !Set.of("journal.roles.names", "journal.roles.seed").contains(key))
+            if (key.startsWith("journal.roles.")
                     || key.equals("base_fee_set") || key.matches("profile\\.[^.]+\\.(min|max|mean|median)_ppm_fee"))
                 throw new IllegalArgumentException("Unsupported setting " + key
                         + ". Define roles and forwarding policies in the scenario properties.");
         }
-        names = Arrays.stream(take(remaining, "journal.roles.names").split(",", -1)).map(String::trim).toList();
+        names = Arrays.stream(take(remaining, "role.names").split(",", -1)).map(String::trim).toList();
         if (new HashSet<>(names).size() != names.size()) throw new IllegalArgumentException("Duplicate role name");
         names.forEach(RoleScenario::validateName);
+        seed = Long.parseLong(take(remaining, "role.seed"));
+        if (seed <= 0) throw new IllegalArgumentException("role.seed must be positive");
+        for (String profile : config.getNodeProfiles().keySet()) {
+            double[] row = new double[names.size()];
+            for (int i = 0; i < row.length; i++) {
+                row[i] = weight(remaining, "profile." + profile + ".role_probability." + names.get(i));
+            }
+            if (Math.abs(Arrays.stream(row).sum() - 1) > 1e-9)
+                throw new IllegalArgumentException("Role probabilities must sum to one for profile " + profile);
+            probabilities.put(profile, row);
+        }
         var policyNames = new TreeSet<String>();
         for (var key : remaining.keySet()) {
             if (key.startsWith("fee_policy.")) {
@@ -102,8 +115,7 @@ public final class RoleScenario {
         }
         for (var key : remaining.keySet()) {
             if (key.startsWith("role.") || key.startsWith("fee_policy.") || key.startsWith("demand.")
-                    || (key.matches("profile\\.[^.]+\\.role_.*")
-                    && !names.contains(key.substring(key.indexOf(".role_") + 6))))
+                    || key.matches("profile\\.[^.]+\\.role_.*"))
                 throw new IllegalArgumentException("Unknown or conflicting role setting " + key);
         }
         if (Arrays.stream(peerWeights).max().orElseThrow() / Arrays.stream(peerWeights).min().orElseThrow() > Integer.MAX_VALUE / 50)

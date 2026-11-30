@@ -9,63 +9,36 @@ import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
 /**
- * Journal payment roles, assigned once per node at creation, conditionally on
+ * Operator roles, assigned once per node at creation, conditionally on
  * the node's structural profile. Roles are private oracle data: they shape opening-target choice here and
  * request demand, and are never exported as public features.
  *
- * Assignment uses its own named seed ({@code journal.roles.seed}) so the network RNG stream is untouched.
+ * Assignment uses its own named seed ({@code role.seed}) so the network RNG stream is untouched.
  */
 public final class PaymentRoles {
     private final RoleScenario scenario;
     private final Map<String, LNChannel.Policy> nodeFees = new HashMap<>();
-    private final long seed;
-    private final Map<String, double[]> probabilities;   // profile -> P(role) in declared order
     private final double maxOpenWeight;
     private final Map<String, String> assigned = new LinkedHashMap<>();
 
-    private PaymentRoles(long seed, RoleScenario scenario, Map<String, double[]> probabilities) {
-        this.seed = seed;
+    private PaymentRoles(RoleScenario scenario) {
         this.scenario = scenario;
-        this.probabilities = probabilities;
         this.maxOpenWeight = Arrays.stream(scenario.peerWeights).max().orElseThrow();
     }
 
     /** Synthetic networks must declare an ordered registry and a conditional distribution per profile. */
     public static PaymentRoles fromConfig(UVConfig config) {
-        var settings = config.getEffectiveSettings();
-        var scenario = new RoleScenario(config);
-        long seed = Long.parseLong(required(settings, "journal.roles.seed"));
-        if (seed <= 0) throw new IllegalArgumentException("journal.roles.seed must be positive");
-        Map<String, double[]> probabilities = new TreeMap<>();
-        for (String profile : config.getNodeProfiles().keySet()) {
-            double[] row = new double[scenario.names.size()];
-            for (int i = 0; i < row.length; i++) {
-                String key = "profile." + profile + ".role_" + scenario.names.get(i);
-                row[i] = Double.parseDouble(required(settings, key));
-                if (!Double.isFinite(row[i]) || row[i] < 0)
-                    throw new IllegalArgumentException("Invalid role probability for " + key);
-            }
-            if (Math.abs(Arrays.stream(row).sum() - 1) > 1e-9)
-                throw new IllegalArgumentException("Role probabilities must sum to one for profile " + profile);
-            probabilities.put(profile, row);
-        }
-        return new PaymentRoles(seed, scenario, probabilities);
-    }
-
-    private static String required(Map<String, Object> settings, String key) {
-        Object value = settings.get(key);
-        if (value == null || String.valueOf(value).isBlank()) throw new IllegalArgumentException("Missing " + key);
-        return String.valueOf(value).trim();
+        return new PaymentRoles(new RoleScenario(config));
     }
 
     /** Called once per node, in creation order, on the single bootstrap thread. */
     public synchronized String assign(String pubkey, UVConfig.NodeProfile profile) {
         if (assigned.containsKey(pubkey)) throw new IllegalStateException("Role already assigned: " + pubkey);
-        double[] p = probabilities.get(profile.getName());
+        double[] p = scenario.probabilities.get(profile.getName());
         if (p == null) throw new IllegalStateException("No role probabilities for profile " + profile.getName());
-        int index = RoleScenario.draw(p, stream(seed, "role:" + pubkey));
+        int index = RoleScenario.draw(p, stream(scenario.seed, "role:" + pubkey));
         String role = scenario.names.get(index);
-        nodeFees.put(pubkey, scenario.fee(index, stream(seed, "fee:" + pubkey)));
+        nodeFees.put(pubkey, scenario.fee(index, stream(scenario.seed, "fee:" + pubkey)));
         assigned.put(pubkey, role);
         return role;
     }
@@ -112,9 +85,9 @@ public final class PaymentRoles {
         result.put("version", "journal-payment-roles-v2");
         var names = scenario.names;
         result.put("names", names);
-        result.put("seed", seed);
+        result.put("seed", scenario.seed);
         var p = new TreeMap<String, Object>();
-        probabilities.forEach((profile, values) -> {
+        scenario.probabilities.forEach((profile, values) -> {
             var row = new TreeMap<String, Object>();
             for (int i = 0; i < names.size(); i++) row.put(names.get(i), values[i]);
             p.put(profile, row);

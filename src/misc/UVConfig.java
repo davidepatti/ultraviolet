@@ -212,7 +212,7 @@ public class UVConfig implements Serializable {
             for (String propertyName : properties.stringPropertyNames()) {
                 if (propertyName.startsWith("profile.")) {
                     // Parse the property name into profile name and attribute
-                    String[] parts = propertyName.split("\\.");
+                    String[] parts = propertyName.split("\\.", 3);
                     String profileName = parts[1];
                     String attribute = parts[2];
 

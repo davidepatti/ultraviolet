@@ -25,11 +25,11 @@ Each node draws one forwarding policy for all its outgoing channel directions. T
 
 ## Edit a scenario
 
-For a new population start with `@include=structural.properties`. To vary settings on the existing four-role population, include `four-roles.properties`. Set a positive `journal.roles.seed` and the ordered list `journal.roles.names`. Declare a new role by name in that list, assign its `profile.<profile>.role_<name>` probabilities, and add its behavior. Use lowercase identifiers beginning with a letter, with optional digits and underscores.
+For a new population start with `@include=structural.properties`. To vary settings on the existing four-role population, include `four-roles.properties`. Set a positive `role.seed` and the ordered list `role.names`. Declare a new role by name in that list, assign its `profile.<profile>.role_probability.<name>` probabilities, and add its behavior. Use lowercase identifiers beginning with a letter, with optional digits and underscores.
 
 | Setting | Meaning |
 | --- | --- |
-| `profile.<profile>.role_<name>` | Conditional role probability. Each structural profile, including `default`, has a complete row summing to one. The example assigns the fallback profile equal probabilities. |
+| `profile.<profile>.role_probability.<name>` | Conditional role probability. Each structural profile, including `default`, has a complete row summing to one. The example assigns the fallback profile equal probabilities. |
 | `role.<name>.open.<profile>.min_channels`, `max_channels` | Optional bounds for this role's own opening target. Omitted bounds inherit from the profile. |
 | `role.<name>.peer_target_weight` | Positive relative weight within structural peer-profile selection. |
 | `role.<name>.send_weight`, `receive_weight` | Per-node request weights. Zero disables the corresponding endpoint behavior. |

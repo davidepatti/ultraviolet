@@ -44,10 +44,10 @@ public final class TrafficRolesTest {
                 profile.small.hubness=0
                 profile.medium.hubness=0
                 profile.hub.hubness=1
-                profile.hub.role_payer=0.25
-                profile.hub.role_merchant=0.25
-                profile.hub.role_router=0.25
-                profile.hub.role_collector=0.25
+                profile.hub.role_probability.payer=0.25
+                profile.hub.role_probability.merchant=0.25
+                profile.hub.role_probability.router=0.25
+                profile.hub.role_probability.collector=0.25
                 role.payer.send_weight=0
                 role.router.send_weight=0
                 role.collector.send_weight=0
@@ -62,7 +62,7 @@ public final class TrafficRolesTest {
                 """;
         rejects("unknown fee policy", () -> PaymentRoles.fromConfig(config(tmp, "unknown-fee", fixture + "role.merchant.fee_probability.typo=1\n")));
         rejects("invalid opening range", () -> PaymentRoles.fromConfig(config(tmp, "bad-range", fixture + "role.merchant.open.hub.max_channels=1\n")));
-        rejects("invalid named-role probability", () -> PaymentRoles.fromConfig(config(tmp, "bad-row", fixture + "profile.hub.role_collector=0.4\n")));
+        rejects("invalid named-role probability", () -> PaymentRoles.fromConfig(config(tmp, "bad-row", fixture + "profile.hub.role_probability.collector=0.4\n")));
         var cfg = config(tmp, "named-roles", fixture);
         var solo = PaymentRoles.fromConfig(cfg);
         solo.assign("only", cfg.getNodeProfile("hub"));
@@ -135,15 +135,19 @@ public final class TrafficRolesTest {
         rejects("synthetic bootstrap needs declared roles", () -> PaymentRoles.fromConfig(config(tmp, "missing-registry", "")));
         rejects("legacy role file", () -> PaymentRoles.fromConfig(config(tmp, "legacy", "journal.roles.enabled=true\njournal.roles.open_weight.payer=1\n")));
         for (String retired : List.of("journal.roles.enabled=false", "journal.roles.open_weight.merchant=3",
-                "base_fee_set=0,1000", "profile.hub.max_ppm_fee=300")) {
+                "journal.roles.names=payer", "journal.roles.seed=1", "profile.small.role_payer=0.60",
+                "profile.hub.role_probability.typo=0", "base_fee_set=0,1000", "profile.hub.max_ppm_fee=300")) {
             rejects("mixed role schemas", () -> PaymentRoles.fromConfig(config(tmp, "mixed", rules + retired + "\n")));
         }
-        rejects("missing seed", () -> PaymentRoles.fromConfig(config(tmp, "roles-noseed", rules.replace("journal.roles.seed=424242\n", ""))));
-        rejects("missing profile row", () -> PaymentRoles.fromConfig(config(tmp, "missing-row", rules.replace("profile.default.role_router=0.25\n", ""))));
-        rejects("negative probability", () -> PaymentRoles.fromConfig(config(tmp, "negative", rules + "profile.hub.role_router=-0.1\n")));
-        var cfg = config(tmp, "roles-on", rules + "profile.hub.role_payer=0\nprofile.hub.role_router=0.60\n");
+        rejects("missing seed", () -> PaymentRoles.fromConfig(config(tmp, "roles-noseed", rules.replace("role.seed=424242\n", ""))));
+        rejects("missing profile row", () -> PaymentRoles.fromConfig(config(tmp, "missing-row", rules.replace("profile.default.role_probability.router=0.25\n", ""))));
+        rejects("negative probability", () -> PaymentRoles.fromConfig(config(tmp, "negative", rules + "profile.hub.role_probability.router=-0.1\n")));
+        var cfg = config(tmp, "roles-on", rules + "profile.hub.role_probability.payer=0\nprofile.hub.role_probability.router=0.60\n");
         var a = PaymentRoles.fromConfig(cfg); var b = PaymentRoles.fromConfig(cfg);
         var small = cfg.getNodeProfile("small"); var hub = cfg.getNodeProfile("hub");
+        check(small.getDoubleAttribute("role_probability.payer") == 0.60
+                && small.getDoubleAttribute("role_probability.private_user") == 0.20,
+                "profile retains each role probability as a distinct attribute");
         Map<String, Integer> counts = new TreeMap<>();
         for (int i = 0; i < 40000; i++) {
             String ra = a.assign("s" + i, small), rb = b.assign("s" + i, small);
