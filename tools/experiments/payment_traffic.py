@@ -1,4 +1,5 @@
-"""Separate S50 validator. Historical O/T validation is untouched."""
+#!/usr/bin/env python3
+"""Preview, capture or independently verify one payment trajectory. No ML or stage loop."""
 import argparse
 import hashlib
 import json
@@ -10,7 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from uv_journal_capture import canonical, create_json, read, require, sha, source_snapshot
+from capture_files import canonical, create_json, read, require, sha, source_snapshot
 
 REPO = Path(__file__).resolve().parents[2]
 B = REPO.parent / 'b'
@@ -24,6 +25,63 @@ def validate_attempt_accounting(report, success, resolution_model=None):
     require(report['attempted_paths'] == sum(counters) + int(success), 'Attempt accounting mismatch')
 
 
+def validate_request(request, b=B):
+    require(set(request) == {'schema', 'purpose', 'topology_id', 'overrides', 'traffic'}, 'Unexpected O/T request fields')
+    require(request['schema'] == 'journal-ot-request-v1' and request['purpose'] in ('acceptance', 'pilot'), 'Unsupported O/T request')
+    require(isinstance(request['topology_id'], str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', request['topology_id']), 'Invalid topology identity')
+    o, t = request['overrides'], request['traffic']
+    require(isinstance(o, dict) and all(type(v) is int and 0 < v < 2**31 for v in o.values()), 'Positive integer overrides required')
+    require({'bootstrap_nodes', 'bootstrap_blocks', 'seed'} <= set(o), 'Missing bootstrap settings')
+    require(set(t) == {'node_events_per_block', 'min_amount_sat', 'max_amount_sat', 'max_fees_sat', 'pathfinder', 'drain_timeout_ms', 'batches'}, 'Unexpected traffic fields')
+    require(type(t['node_events_per_block']) in (int, float) and math.isfinite(t['node_events_per_block']) and t['node_events_per_block'] > 0, 'Invalid traffic rate')
+    require(all(type(t[k]) is int for k in ('min_amount_sat', 'max_amount_sat', 'max_fees_sat', 'drain_timeout_ms')), 'Integer invoice settings required')
+    require(0 < t['min_amount_sat'] < t['max_amount_sat'] < 2**31-1 and 0 <= t['max_fees_sat'] < 2**31 and 0 < t['drain_timeout_ms'] <= 120000, 'Invalid invoice settings')
+    require(t['pathfinder'] == 'lnd', 'Explicit LND required')
+    require(isinstance(t['batches'], list) and 1 <= len(t['batches']) <= 3, 'One to three batches required')
+    ids = {'o'}
+    rate = t['node_events_per_block'] * o['bootstrap_nodes']
+    require(rate.is_integer() if isinstance(rate, float) else True, 'This pilot requires integer nominal requests per iteration')
+    for batch in t['batches']:
+        require(set(batch) == {'id', 'blocks', 'requested'} and isinstance(batch['id'], str)
+                and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', batch['id']) and batch['id'] not in ids, 'Invalid/duplicate batch identity')
+        ids.add(batch['id'])
+        require(type(batch['blocks']) is int and 0 < batch['blocks'] <= 1000 and type(batch['requested']) is int
+                and batch['requested'] == rate * batch['blocks'], 'Exposure must match native nominal rate')
+    if request['purpose'] == 'acceptance':
+        allowed = {'bootstrap_nodes', 'bootstrap_blocks', 'seed', 'max_threads'} | {
+            f'profile.{profile}.{bound}_channels' for profile in ('default', 'small', 'medium', 'hub') for bound in ('min', 'max')}
+        require(set(o) <= allowed and 'max_threads' in o and request['topology_id'].startswith('acceptance-ot-'), 'Acceptance identity/settings required')
+        require(2 <= o['bootstrap_nodes'] <= 20 and 2 <= o['bootstrap_blocks'] <= 30 and 2 <= o.get('max_threads', 32) <= 64, 'Acceptance capture must be small')
+        require(sum(x['blocks'] for x in t['batches']) <= 10 and sum(x['requested'] for x in t['batches']) <= 200, 'Acceptance traffic must be small')
+        planned = [row['bootstrap_seed'] for stage in ('pilot', 'main')
+                   for row in read(b.parent / f'a2/preflight/{stage}-plan.json')['topologies']]
+        require(o['seed'] not in planned, 'Acceptance seed overlaps A2 study')
+    else:
+        # The exact predeclared roster and fixed operational worker limit are required.
+        plan = b / 'configs/ot-pilot-plan.json'
+        require(plan.is_file() and not plan.is_symlink(), 'O/T pilot roster has not been prepared')
+        require(request in read(plan)['requests'], 'Unplanned O/T pilot request')
+        require(o['bootstrap_nodes'] == 500 and o['bootstrap_blocks'] == 100 and o.get('max_threads') == 128
+                and set(o) == {'bootstrap_nodes', 'bootstrap_blocks', 'seed', 'max_threads'}, 'Pinned pilot opening/worker settings required')
+        require(t == {'node_events_per_block': 0.02, 'min_amount_sat': 1000, 'max_amount_sat': 100000,
+                      'max_fees_sat': 1000, 'pathfinder': 'lnd', 'drain_timeout_ms': 120000,
+                      'batches': [{'id': 't500', 'blocks': 50, 'requested': 500}, {'id': 't2500', 'blocks': 200, 'requested': 2000},
+                                  {'id': 't10000', 'blocks': 750, 'requested': 7500}]}, 'Pinned pilot traffic required')
+    return request
+
+
+def output_path(b, purpose, name):
+    require(isinstance(name, str) and re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', name), 'Invalid output name')
+    require(b.resolve() == b
+            and (b / 'minimal-o-t-pilot.md').is_file(), 'Missing or redirected traffic study workspace')
+    require(purpose in ('acceptance', 'pilot'), 'Invalid output purpose')
+    group = b / ('validation/captures' if purpose == 'acceptance' else 'incoming')
+    require(group.resolve() == group, 'Symlink output group forbidden')
+    out = group / name
+    require(not out.exists() and not out.is_symlink(), 'Overwrite/resume is forbidden')
+    return out
+
+
 def file_hash(root, name, expected):
     require(not Path(name).is_absolute() and '..' not in Path(name).parts, 'Unsafe artifact name')
     p = root / name
@@ -31,22 +89,18 @@ def file_hash(root, name, expected):
     require(sha(p.read_bytes()) == expected, 'Artifact hash mismatch: ' + name)
 
 
-def validate_trajectory(directory, expected_source, expected_request):
+def validate_trajectory(directory):
     root = Path(directory).absolute()
     require(root.resolve() == root and not any((root / n).exists() for n in ('failure.json', 'launcher-failure.json')), 'Failed or redirected trajectory')
     for name in ('trajectory.json', 'request.json', 'source-manifest.json', 'expanded-config.json', 'opening-cleanup.json'):
         require((root / name).is_file() and not (root / name).is_symlink(), 'Incomplete trajectory: ' + name)
     receipt, request, source, config, cleanup = [read(root / n) for n in
         ('trajectory.json', 'request.json', 'source-manifest.json', 'expanded-config.json', 'opening-cleanup.json')]
-    require(receipt['schema'] == 'journal-s50-trajectory-v1' and receipt['settled'] is True, 'Invalid completion receipt')
-    require(request['schema'] == 'journal-s50-request-v1' and source['schema'] == 'journal-s50-source-v1', 'Invalid schemas')
+    require(receipt['schema'] == 'journal-ot-trajectory-v1' and receipt['settled'] is True, 'Invalid completion receipt')
+    require(request['schema'] == 'journal-ot-request-v1' and source['schema'] == 'journal-ot-source-v1', 'Invalid schemas')
     require(receipt['topology_id'] == request['topology_id'], 'Parent mismatch')
-    require(request == expected_request, 'Frozen request/config drift')
-    require(source == expected_source and source['base_commit'] == 'f3c663685ccdb7d069ecc2874ab1a8b2a7c6f774'
-            and source['dirty'] is True, 'Frozen actual producer drift')
-    require(sha(canonical(config)) == source['effective_configurations_sha256'][request['topology_id']], 'Frozen effective configuration drift')
     provenance = receipt['provenance']
-    require(provenance['pending_checked'] is True and provenance['capture_boundary'] == 'journal-s50-joined-settled-v1'
+    require(provenance['pending_checked'] is True and provenance['capture_boundary'] == 'journal-ot-joined-settled-v1'
             and provenance['pathfinder'] == request['traffic']['pathfinder'] == 'lnd', 'Missing settled/LND contract')
     for key, name in (('request', 'request.json'), ('expanded_config', 'expanded-config.json'),
                       ('source_manifest', 'source-manifest.json'), ('opening_cleanup', 'opening-cleanup.json')):
@@ -61,9 +115,9 @@ def validate_trajectory(directory, expected_source, expected_request):
         require(len(archive.namelist()) == len(set(archive.namelist())) and set(archive.namelist()) == set(source['files_sha256']), 'Source inventory mismatch')
         for name, digest in source['files_sha256'].items():
             require(not Path(name).is_absolute() and '..' not in Path(name).parts and sha(archive.read(name)) == digest, 'Source archive mismatch')
-    require(cleanup['schema'] == 'journal-s50-opening-cleanup-v1' and cleanup['funded_channels_changed'] is False
+    require(cleanup['schema'] == 'journal-ot-opening-cleanup-v1' and cleanup['funded_channels_changed'] is False
             and cleanup['onchain_balances_changed'] is False, 'Invalid opening reconciliation')
-    expected_names = ['o', 's50'] + [b['id'] for b in request['traffic']['batches']]
+    expected_names = ['o'] + [b['id'] for b in request['traffic']['batches']]
     require([r['checkpoint'] for r in receipt['checkpoints']] == expected_names, 'Checkpoint order mismatch')
     total = 0; last_height = -1; first_public = first_private = first_structure = None
     channel_changes = []; all_hashes = set(); all_ids = []; total_success = 0; first_balances = None
@@ -72,14 +126,14 @@ def validate_trajectory(directory, expected_source, expected_request):
         require(re.fullmatch(r'[a-z0-9][a-z0-9-]{0,79}', name), 'Unsafe checkpoint ID')
         d = root / 'checkpoints' / name
         file_hash(d, 'capture.json', entry['receipt_sha256']); cp = read(d / 'capture.json')
-        require(cp['schema'] == 'journal-s50-checkpoint-v1' and cp['settled'] is True and cp['repeated_capture_identical'] is True
+        require(cp['schema'] == 'journal-ot-checkpoint-v1' and cp['settled'] is True and cp['repeated_capture_identical'] is True
                 and cp['topology_id'] == request['topology_id'] and cp['checkpoint'] == name, 'Invalid checkpoint identity/boundary')
-        expected_files = {'public.json', 'truth.json', 'private.json'} | ({'invoices.json'} if index >= 2 else set())
+        expected_files = {'public.json', 'truth.json', 'private.json'} | ({'invoices.json'} if index else set())
         require(set(cp['files_sha256']) == expected_files, 'Unexpected checkpoint artifact inventory')
         for filename, digest in cp['files_sha256'].items(): file_hash(d, filename, digest)
         pub, truth, private = [read(d / x) for x in ('public.json', 'truth.json', 'private.json')]
-        require(set(pub) == {'schema', 'topology_id', 'nodes', 'channels'} and pub['schema'] == 'journal-s50-public-v1', 'Public/private separation')
-        require(truth['schema'] == 'journal-s50-truth-v1' and private['schema'] == 'journal-s50-private-v1'
+        require(set(pub) == {'schema', 'topology_id', 'nodes', 'channels'} and pub['schema'] == 'journal-ot-public-v1', 'Public/private separation')
+        require(truth['schema'] == 'journal-ot-truth-v1' and private['schema'] == 'journal-ot-private-v1'
                 and pub['topology_id'] == truth['topology_id'] == private['topology_id'] == request['topology_id'], 'State schema/identity mismatch')
         require(truth['checkpoint'] == name and truth['provenance'] == provenance and truth['settled'] is True, 'Truth provenance mismatch')
         nodes, channels = pub['nodes'], pub['channels']
@@ -117,18 +171,12 @@ def validate_trajectory(directory, expected_source, expected_request):
                 for peer, amount in cancelled.items():
                     require(peer in nodes and peer != node and type(amount) is int and amount > 0
                             and not any({c['a'],c['b']} == {node,peer} for c in channels), 'Cleanup of funded/invalid opening')
-        elif index == 1:
-            require(pub == first_public and private == first_private and structure == first_structure, 'S50 structure drift')
-            for c in channels:
-                row = rows[c['channel_id']]
-                require(row['balance_a_sat'] == c['capacity_sat']//2 and row['balance_b_sat'] == c['capacity_sat']-c['capacity_sat']//2, 'Wrong S50 rounding')
-                require(row['commitment_number'] == int(first_balances[c['channel_id']] != c['capacity_sat']//2), 'Wrong S50 commitment')
         else:
             require(pub == first_public and private == first_private and structure == first_structure, 'Structure/profile/policy drift')
-            batch = read(d / 'invoices.json'); planned = request['traffic']['batches'][index-2]; traffic = request['traffic']
+            batch = read(d / 'invoices.json'); planned = request['traffic']['batches'][index-1]; traffic = request['traffic']
             p2p_pool = config['bootstrap_nodes'] if 2*config['bootstrap_nodes'] <= config['max_threads'] else config['max_threads']//2
             require(batch['invoice_pool_size'] == config['max_threads']-p2p_pool and batch['invoice_pool_size'] > 0, 'Effective invoice pool mismatch')
-            require(batch['schema'] == 'journal-s50-invoices-v1' and batch['batch_id'] == name and batch['settled'] is True
+            require(batch['schema'] == 'journal-ot-invoices-v1' and batch['batch_id'] == name and batch['settled'] is True
                     and batch['infrastructure_failure'] is None and batch['generator_iterations'] == planned['blocks'], 'Invalid batch receipt')
             for k in ('node_events_per_block','min_amount_sat','max_amount_sat','max_fees_sat'):
                 require(batch[k] == traffic[k], 'Traffic setting mismatch')
@@ -154,33 +202,62 @@ def validate_trajectory(directory, expected_source, expected_request):
                                 'failed': failed, 'exceptional': 0, 'unfinished': 0, 'requested_amount_sat': amount, 'delivered_amount_sat': delivered}, 'Invoice accounting mismatch')
             require(len(batch['requests']) == planned['requested'], 'Exposure mismatch')
             total += len(batch['requests']); total_success += success
-        require(cp['state_kind'] == ('genuine-opening' if index == 0 else 'exact-initial-allocation' if index == 1 else 'traffic'), 'State kind mismatch')
         require(cp['cumulative_requests'] == total and cp['block_height'] >= last_height, 'Checkpoint exposure/time mismatch')
         last_height = cp['block_height']
         channel_changes.append({'checkpoint': name, 'changed_channels_from_o': sum(row['balance_a_sat'] != first_balances[key] for key,row in rows.items())})
-    file_hash(root, 'initialization.json', receipt['initialization_sha256'])
-    init = read(root / 'initialization.json')
-    require(init['allocation_version'] == 'raw-half-lexicographic-v1'
-            and init['rounding'] == 'floor(C/2) to lexicographically smaller endpoint; remainder to other'
-            and init['invoice_requests'] == init['invoice_successes'] == 0
-            and init['traffic_seed'] == request['traffic_seed'], 'Initialization contract')
-    for state, prefix in (('o','before'), ('s50','after')):
-        for kind in ('truth', 'private'):
-            file_hash(root, 'checkpoints/'+state+'/'+kind+'.json', init[prefix+'_'+kind+'_sha256'])
-    for state, prefix in (('o','before'), ('s50','after')):
-        combined = {'truth': read(root / ('checkpoints/'+state+'/truth.json')), 'private': read(root / ('checkpoints/'+state+'/private.json'))}
-        require(init[prefix+'_private_state_sha256'] == sha(canonical(combined)+b'\n'), 'Private state digest mismatch')
-    initial = read(root / 'checkpoints/o/truth.json')
-    initial = {row['channel_id']: row for row in initial['channels']}
-    deltas = {node: 0 for node in nodes}; moved = changed = 0
-    for c in channels:
-        delta = c['capacity_sat']//2 - initial[c['channel_id']]['balance_a_sat']
-        moved += abs(delta); changed += delta != 0
-        deltas[c['a']] += delta; deltas[c['b']] -= delta
-    require(init['channels'] == len(channels) and init['changed_channels'] == changed
-            and init['transferred_allocation_sat'] == moved and init['node_holding_deltas_sat'] == deltas
-            and sum(deltas.values()) == 0, 'Initialization conservation/accounting')
     require(all_ids == list(range(1, total+1)) and receipt['total_requests'] == total, 'Missing/duplicate trajectory invoice')
     return {'status': 'passed', 'nodes': len(nodes), 'channels': len(channels), 'checkpoints': len(expected_names),
             'requested': total, 'successful': total_success, 'failed': total-total_success,
             'public_fingerprint': fingerprint, 'source_tree_sha256': source['source_tree_sha256'], 'channel_changes': channel_changes}
+
+
+def capture(request, output, javac, java, timeout):
+    sources, archive, source = source_snapshot(REPO)
+    source['schema'] = 'journal-ot-source-v1'
+    output.parent.mkdir(parents=True, exist_ok=True); output.mkdir()
+    create_json(output/'request.json', request); (output/'source.zip').write_bytes(archive)
+    source.update(source_archive_sha256=sha(archive), release=24,
+                  compiler_version=subprocess.check_output([javac,'-version'],stderr=subprocess.STDOUT,text=True).strip(),
+                  runtime_version=subprocess.check_output([java,'-version'],stderr=subprocess.STDOUT,text=True).strip())
+    runtime = output/'runtime'; (runtime/'src').mkdir(parents=True)
+    (runtime/'src/aliases.txt').write_bytes(sources['src/aliases.txt'])
+    with tempfile.TemporaryDirectory(prefix='uv-traffic-build-') as tmp:
+        build = Path(tmp)
+        for name,value in sources.items():
+            target=build/name; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(value)
+        classes=build/'classes'; classes.mkdir()
+        (runtime/'capture.properties').write_text('@include='+str(build/'uv_configs/template.properties')+'\nlogfile=simulator.log\n'
+            +'\n'.join(f'{k}={v}' for k,v in sorted(request['overrides'].items()))+'\n')
+        with (output/'build.log').open('w') as log:
+            subprocess.run([javac,'--release','24','-d',str(classes)]+[str(build/n) for n in sources if n.endswith('.java')],check=True,stdout=log,stderr=subprocess.STDOUT,timeout=120)
+        source['compiled_classes_sha256']={p.relative_to(classes).as_posix():sha(p.read_bytes()) for p in sorted(classes.rglob('*.class'))}
+        create_json(output/'source-manifest.json',source)
+        try:
+            with (output/'capture.log').open('w') as log:
+                subprocess.run([java,'-cp',str(classes),'PaymentTrafficRunner',str(output)],cwd=runtime,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=timeout)
+        except (subprocess.SubprocessError,OSError) as error:
+            create_json(output/'launcher-failure.json',{'status':'failed','error':str(error)})
+            raise
+    result=validate_trajectory(output)
+    create_json(output/'validation.json',result)
+    return result
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--workspace', type=Path, default=B, help='Traffic study root with its configuration and plan')
+    parser.add_argument('--request',type=Path); parser.add_argument('--name'); parser.add_argument('--execute',action='store_true')
+    parser.add_argument('--validate',type=Path); parser.add_argument('--java',default=shutil.which('java'))
+    parser.add_argument('--javac',default=shutil.which('javac')); parser.add_argument('--timeout',type=int,default=240)
+    args=parser.parse_args()
+    if args.validate:
+        require(not args.execute and not args.request and not args.name,'Validation is read-only')
+        print(json.dumps(validate_trajectory(args.validate),indent=2)); return
+    require(args.request and args.name,'Request/name required; default is preview only')
+    request=validate_request(read(args.request), args.workspace.absolute()); output=output_path(args.workspace.absolute(),request['purpose'],args.name)
+    require(args.java and args.javac and args.timeout>0,'Existing Java/Javac and positive timeout required')
+    if not args.execute:
+        print(json.dumps({'status':'preview-only','output':str(output),'request':request},indent=2)); return
+    print(json.dumps(capture(request,output,args.javac,args.java,args.timeout),indent=2))
+
+if __name__ == '__main__': main()

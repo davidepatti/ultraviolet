@@ -1611,49 +1611,49 @@ public class UVNetwork implements LNetwork {
     public void saveStatus(String filename) { saveStatus(filename, null, null); }
 
     /** Only a verified, settled, zero-invoice S50 state is a supported paired branch. */
-    public void saveInitialS50Branch(String filename, String sourceSha256) {
+    public void saveEvenSplitOpeningSnapshot(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
         withSettledState(() -> {
-            requireInitialS50Branch();
-            saveStatus(filename, sourceSha256, initialS50Fingerprint());
+            requireEvenSplitOpening();
+            saveStatus(filename, sourceSha256, evenSplitOpeningFingerprint());
             return null;
         });
     }
 
-    public boolean loadInitialS50Branch(String filename, String sourceSha256) {
+    public boolean loadEvenSplitOpeningSnapshot(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
         return loadStatus(filename, SnapshotConfigPolicy.RESTORE_SAVED, sourceSha256);
     }
 
     /** Settled, zero-invoice genuine opening state with the original balances and fees: the common
      * parent of the O and S50 branches of the traffic-role study. */
-    public void saveInitialOBranch(String filename, String sourceSha256) {
+    public void saveOpeningSnapshot(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
         withSettledState(() -> {
-            requireInitialOBranch();
-            saveStatus(filename, sourceSha256, initialOFingerprint(), INITIAL_O_BRANCH_VERSION);
+            requireUnilateralOpening();
+            saveStatus(filename, sourceSha256, openingFingerprint(), INITIAL_O_BRANCH_VERSION);
             return null;
         });
     }
 
-    public boolean loadInitialOBranch(String filename, String sourceSha256) {
+    public boolean loadOpeningSnapshot(String filename, String sourceSha256) {
         if (sourceSha256 == null || !sourceSha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Producer SHA256 required");
         return loadStatus(filename, SnapshotConfigPolicy.RESTORE_SAVED, sourceSha256, INITIAL_O_BRANCH_VERSION);
     }
 
-    public String initialOFingerprint() {
-        requireInitialOBranch();
-        return InitialS50State.fingerprint(uvConfig, uvTimechain, getUVNodeList(), random,
+    public String openingFingerprint() {
+        requireUnilateralOpening();
+        return EvenSplitOpeningState.fingerprint(uvConfig, uvTimechain, getUVNodeList(), random,
                 getTopologyMode().name(), imported_rootnode_graph, null);
     }
 
-    public Map<String, Object> initialODescription() {
-        requireInitialOBranch();
-        return InitialS50State.describe(uvConfig, uvTimechain, getUVNodeList(), random,
+    public Map<String, Object> openingDescription() {
+        requireUnilateralOpening();
+        return EvenSplitOpeningState.describe(uvConfig, uvTimechain, getUVNodeList(), random,
                 getTopologyMode().name(), imported_rootnode_graph, null);
     }
 
-    private void requireInitialOBranch() {
+    private void requireUnilateralOpening() {
         validateSettledState();
         if (!isBootstrapCompleted() || getTopologyMode() != TopologyMode.SIMULATED_DISTRIBUTED
                 || !allocationHistoryKnown || exactS50Attempted || exactS50Completed || exactS50Receipt != null
@@ -1661,7 +1661,7 @@ public class UVNetwork implements LNetwork {
                 || lastInvoiceBatch != null || !batchIds.isEmpty() || batchSequence != 0 || scheduledAdmission != null) {
             throw new IllegalStateException("Supported O branch requires a settled genuine opening with zero invoice history");
         }
-        InitialOState.validate(uvConfig, uvTimechain, getUVNodeList(), false);
+        UnilateralOpeningState.validate(uvConfig, uvTimechain, getUVNodeList(), false);
     }
 
     public PaymentRoles getPaymentRoles() { return paymentRoles; }
@@ -1673,26 +1673,26 @@ public class UVNetwork implements LNetwork {
         return result;
     }
 
-    public Map<String, Object> getExactS50Receipt() { return copyS50Receipt(exactS50Receipt); }
+    public Map<String, Object> getEvenSplitReceipt() { return copyS50Receipt(exactS50Receipt); }
 
-    public String initialS50Fingerprint() {
-        requireInitialS50Branch();
-        return InitialS50State.fingerprint(uvConfig, uvTimechain, getUVNodeList(), random,
+    public String evenSplitOpeningFingerprint() {
+        requireEvenSplitOpening();
+        return EvenSplitOpeningState.fingerprint(uvConfig, uvTimechain, getUVNodeList(), random,
                 getTopologyMode().name(), imported_rootnode_graph, exactS50Receipt);
     }
 
-    public Map<String, Object> initialS50Description() {
-        requireInitialS50Branch();
-        return InitialS50State.describe(uvConfig, uvTimechain, getUVNodeList(), random,
+    public Map<String, Object> evenSplitOpeningDescription() {
+        requireEvenSplitOpening();
+        return EvenSplitOpeningState.describe(uvConfig, uvTimechain, getUVNodeList(), random,
                 getTopologyMode().name(), imported_rootnode_graph, exactS50Receipt);
     }
 
     public String pausedNativeRandomFingerprint() {
         if (!isPaused()) throw new IllegalStateException("Native RNG audit requires paused state");
-        return InitialS50State.digest(random);
+        return EvenSplitOpeningState.digest(random);
     }
 
-    private void requireInitialS50Branch() {
+    private void requireEvenSplitOpening() {
         validateSettledState();
         if (!isBootstrapCompleted() || getTopologyMode() != TopologyMode.SIMULATED_DISTRIBUTED
                 || !allocationHistoryKnown || !exactS50Attempted || !exactS50Completed || exactS50Receipt == null
@@ -1700,7 +1700,7 @@ public class UVNetwork implements LNetwork {
                 || lastInvoiceBatch != null || !batchIds.isEmpty() || batchSequence != 0 || scheduledAdmission != null) {
             throw new IllegalStateException("Supported branch requires completed initial S50 with zero invoice history");
         }
-        InitialS50State.validate(uvConfig, uvTimechain, getUVNodeList(), random, exactS50Receipt, false);
+        EvenSplitOpeningState.validate(uvConfig, uvTimechain, getUVNodeList(), random, exactS50Receipt, false);
     }
 
     private void saveStatus(String filename, String branchSource, String branchState) {
@@ -1763,8 +1763,8 @@ public class UVNetwork implements LNetwork {
                         || loadedStatus.topologyMode != TopologyMode.SIMULATED_DISTRIBUTED || loadedStatus.importedRootNodeGraph != null) {
                     throw new InvalidObjectException("Unsupported initial O branch metadata/source/history");
                 }
-                InitialOState.validate(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes, true);
-                String state = InitialS50State.fingerprint(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes,
+                UnilateralOpeningState.validate(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes, true);
+                String state = EvenSplitOpeningState.fingerprint(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes,
                         loadedStatus.random, loadedStatus.topologyMode.name(), loadedStatus.importedRootNodeGraph, null);
                 if (!state.equals(loadedStatus.branchState)) throw new InvalidObjectException("Initial O branch state/order fingerprint mismatch");
             } else if (expectedBranchSource != null) {
@@ -1775,8 +1775,8 @@ public class UVNetwork implements LNetwork {
                         || loadedStatus.topologyMode != TopologyMode.SIMULATED_DISTRIBUTED || loadedStatus.importedRootNodeGraph != null) {
                     throw new InvalidObjectException("Unsupported initial S50 branch metadata/source/history");
                 }
-                InitialS50State.validate(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes, loadedStatus.random, loadedStatus.exactS50Receipt, true);
-                String state = InitialS50State.fingerprint(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes,
+                EvenSplitOpeningState.validate(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes, loadedStatus.random, loadedStatus.exactS50Receipt, true);
+                String state = EvenSplitOpeningState.fingerprint(loadedStatus.config, loadedStatus.timechain, loadedStatus.nodes,
                         loadedStatus.random, loadedStatus.topologyMode.name(), loadedStatus.importedRootNodeGraph, loadedStatus.exactS50Receipt);
                 if (!state.equals(loadedStatus.branchState)) throw new InvalidObjectException("Initial S50 branch state/order fingerprint mismatch");
             }
@@ -1845,7 +1845,7 @@ public class UVNetwork implements LNetwork {
             processedInvoices.addAll(loadedStatus.processedInvoices);
             validateSettledState();
             settledRoutes.clear();
-            if (expectedBranchSource != null && !(INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion) ? initialOFingerprint() : initialS50Fingerprint()).equals(loadedStatus.branchState)) {
+            if (expectedBranchSource != null && !(INITIAL_O_BRANCH_VERSION.equals(expectedBranchVersion) ? openingFingerprint() : evenSplitOpeningFingerprint()).equals(loadedStatus.branchState)) {
                 throw new IllegalStateException("Bound branch differs after restoration");
             }
         } catch (Error error) {
@@ -2197,7 +2197,7 @@ public class UVNetwork implements LNetwork {
     }
 
     /** Initial allocation only: no invoices or repeated intervention; versioned eligibility is persisted. */
-    public Map<String, Object> initializeExactS50(long trafficSeed) {
+    public Map<String, Object> initializeEvenSplitBalances(long trafficSeed) {
         lifecycle.lock();
         try {
             synchronized (admission) {

@@ -1,5 +1,6 @@
 package tests;
 
+import misc.json.JsonObject;
 import network.SymmetricAllocation;
 import network.UVChannel;
 import network.UVNetwork;
@@ -34,33 +35,33 @@ public final class S50Test {
         rejects(() -> SymmetricAllocation.apply(rejected));
         var tmp = Files.createTempDirectory("s50-tests");
         UVNetwork.Log = ignored -> {};
-        try (var n = new NetworkClose(JournalTrafficTest.fixture(tmp, "initial"))) {
-            n.network.resume(); rejects(() -> n.network.initializeExactS50(1234));
+        try (var n = new NetworkClose(PaymentTrafficTest.fixture(tmp, "initial"))) {
+            n.network.resume(); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             n.network.pauseAndDrain(1000);
-            field(n.network, "activeInvoiceTasks", 1); rejects(() -> n.network.initializeExactS50(1234));
+            field(n.network, "activeInvoiceTasks", 1); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             field(n.network, "activeInvoiceTasks", 0);
             var ch = n.network.getUVNode("a").getChannels().values().iterator().next();
-            ch.resolveNode(ch.getNode1PubKey()).setPending(1); rejects(() -> n.network.initializeExactS50(1234));
+            ch.resolveNode(ch.getNode1PubKey()).setPending(1); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             ch.resolveNode(ch.getNode1PubKey()).setPending(0);
-            var provenance = stats.JournalCaptureExporter.object("fixture", true);
-            var opening = stats.JournalS50Exporter.build(n.network, "fixture", "o", provenance);
-            field(n.network, "activeMutations", 1); rejects(() -> n.network.initializeExactS50(1234));
+            var provenance = JsonObject.of("fixture", true);
+            var opening = stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "o", provenance);
+            field(n.network, "activeMutations", 1); rejects(() -> n.network.initializeEvenSplitBalances(1234));
             field(n.network, "activeMutations", 0);
-            var receipt = n.network.initializeExactS50(1234);
-            var balanced = stats.JournalS50Exporter.build(n.network, "fixture", "s50", provenance);
+            var receipt = n.network.initializeEvenSplitBalances(1234);
+            var balanced = stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "s50", provenance);
             check(opening.publicGraph().equals(balanced.publicGraph()) && opening.privateState().equals(balanced.privateState()));
-            check(balanced.equals(stats.JournalS50Exporter.build(n.network, "fixture", "s50", provenance)));
+            check(balanced.equals(stats.SettledChannelStateExporter.buildEvenSplit(n.network, "fixture", "s50", provenance)));
             check(receipt.get("invoice_requests").equals(0));
-            rejects(() -> n.network.initializeExactS50(1234));
+            rejects(() -> n.network.initializeEvenSplitBalances(1234));
             n.network.resume();
             var batch = n.network.generateInvoiceBatch("s50-fixture", 0.5, 1, 1000, 100000, 1000, 10000);
             check(((Number)((misc.json.JsonObject)batch.snapshot().get("summary")).get("requested")).intValue() == 2);
-            rejects(() -> n.network.initializeExactS50(1234));
+            rejects(() -> n.network.initializeEvenSplitBalances(1234));
         }
-        try (var n = new NetworkClose(JournalTrafficTest.fixture(tmp, "preflight"))) {
+        try (var n = new NetworkClose(PaymentTrafficTest.fixture(tmp, "preflight"))) {
             var ch = n.network.getUVNode("c").getChannels().get("fixture_c_d");
             ch.newCommitment(50000, 50000);
-            rejects(() -> n.network.initializeExactS50(1234));
+            rejects(() -> n.network.initializeEvenSplitBalances(1234));
             check(n.network.getUVNode("a").getChannels().get("fixture_a_b").getLastCommitNumber() == 0);
         }
         System.out.println("S50 exact allocation and lifecycle checks passed");

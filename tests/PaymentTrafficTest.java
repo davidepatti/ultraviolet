@@ -9,9 +9,9 @@ import network.LNChannel;
 import network.UVChannel;
 import network.UVNetwork;
 import network.UVNode;
-import stats.JournalCaptureExporter;
+import stats.OpeningStateExporter;
 import stats.InvoiceBatch;
-import stats.JournalTrafficExporter;
+import stats.SettledChannelStateExporter;
 import topology.PathFinderFactory;
 
 import java.nio.file.Files;
@@ -23,8 +23,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /** Small handcrafted state/route fixtures; no generated pilot topology or learner. */
-public final class JournalTrafficTest {
-    private JournalTrafficTest() {}
+public final class PaymentTrafficTest {
+    private PaymentTrafficTest() {}
     private static void check(boolean condition, String message) { if (!condition) throw new AssertionError(message); }
     @FunctionalInterface private interface Action { void run() throws Exception; }
     private static void rejects(Action action, String text) throws Exception {
@@ -77,13 +77,13 @@ public final class JournalTrafficTest {
     public static void lifecycleAndPayments(Path tmp) throws Exception {
         var n = fixture(tmp, "ot-lifecycle");
         try {
-            var p = JournalCaptureExporter.object("fixture", true);
-            var opening = JournalTrafficExporter.build(n, "fixture", "o", p);
+            var p = JsonObject.of("fixture", true);
+            var opening = SettledChannelStateExporter.build(n, "fixture", "o", p);
             var node = n.getUVNode("a"); var profile = node.getProfile(); var rng = node.getLocalRndGenerator();
             int expectedNext = new Random(71).nextInt();
             n.resume();
             n.resume(); // repeated resume must not duplicate workers
-            rejects(() -> JournalTrafficExporter.build(n, "fixture", "running", p), "barrier");
+            rejects(() -> SettledChannelStateExporter.build(n, "fixture", "running", p), "barrier");
             var invoice = n.getUVNode("d").generateInvoiceWithIdentity(1000, "same description", 100001);
             var report = node.processInvoice(invoice, 1000);
             check(report.success() && report.attempted_paths() == 2 && report.attempt_failed_temporary_channel() == 1,
@@ -95,12 +95,12 @@ public final class JournalTrafficTest {
             var failure = n.getUVNode("c").processInvoice(noLiquidity, 1000);
             check(!failure.success() && failure.filtered_local_liquidity() > 0, "Local-liquidity filtering");
             n.pauseAndDrain(2000);
-            var evolved = JournalTrafficExporter.build(n, "fixture", "t", p);
+            var evolved = SettledChannelStateExporter.build(n, "fixture", "t", p);
             check(evolved.publicGraph().equals(opening.publicGraph()) && evolved.privateState().equals(opening.privateState()), "Structure/profile changed");
             check(!evolved.truth().get("channels").equals(opening.truth().get("channels")), "Traffic did not change balances");
-            rejects(() -> JournalCaptureExporter.validateRecords(new ArrayList<>(n.getUVNodeList().values())), "opening state");
+            rejects(() -> OpeningStateExporter.validateRecords(new ArrayList<>(n.getUVNodeList().values())), "opening state");
             int height = n.getTimechain().getCurrentBlockHeight(); Thread.sleep(150);
-            check(height == n.getTimechain().getCurrentBlockHeight() && evolved.equals(JournalTrafficExporter.build(n, "fixture", "t", p)), "Mutation while paused");
+            check(height == n.getTimechain().getCurrentBlockHeight() && evolved.equals(SettledChannelStateExporter.build(n, "fixture", "t", p)), "Mutation while paused");
             n.resume();
             check(node.getProfile() == profile && node.getLocalRndGenerator() == rng && rng.nextInt() == expectedNext, "Profile/RNG reset at resume");
             var nextInvoice = n.getUVNode("d").generateInvoiceWithIdentity(1000, "same description", 100003);
@@ -127,10 +127,10 @@ public final class JournalTrafficTest {
                     check(!actual.get("status").equals("unfinished"), "Lost submitted task");
                 }
             }
-            var second = JournalTrafficExporter.build(n, "fixture", "batch-a", p);
+            var second = SettledChannelStateExporter.build(n, "fixture", "batch-a", p);
             n.resume();
             n.generateInvoiceBatch("batch-b", 1, 1, 1000, 2000, 1000, 3000);
-            check(second.publicGraph().equals(JournalTrafficExporter.build(n, "fixture", "batch-b", p).publicGraph()), "Public fingerprint drift");
+            check(second.publicGraph().equals(SettledChannelStateExporter.build(n, "fixture", "batch-b", p).publicGraph()), "Public fingerprint drift");
             n.resume();
             rejects(() -> n.generateInvoiceBatch("batch-a",1,1,1000,2000,1000,3000), "duplicate batch");
             n.pauseAndDrain(2000);
@@ -147,7 +147,7 @@ public final class JournalTrafficTest {
             UVNetwork pending = n;
             rejects(() -> pending.pauseAndDrain(50), "deadline");
             check(n.getUVNode("b").getReceivedHTLC().containsKey("orphan"), "Barrier erased forwarding state");
-            rejects(() -> JournalTrafficExporter.build(pending,"fixture","bad",new JsonObject()), "barrier");
+            rejects(() -> SettledChannelStateExporter.build(pending,"fixture","bad",new JsonObject()), "barrier");
         } finally { n.shutdown(); }
         n = fixture(tmp, "ot-accounting");
         try {
@@ -196,7 +196,7 @@ public final class JournalTrafficTest {
             var summary = (JsonObject) n.getLastInvoiceBatch().snapshot().get("summary");
             check(summary.get("requested").equals(16) && summary.get("completed").equals(16)
                     && summary.get("exceptional").equals(16) && summary.get("unfinished").equals(0), "Queued invoice tasks were lost");
-            rejects(() -> JournalTrafficExporter.build(n,"fixture","bad",new JsonObject()), "barrier");
+            rejects(() -> SettledChannelStateExporter.build(n,"fixture","bad",new JsonObject()), "barrier");
         } finally { release.countDown(); pool.shutdownNow(); n.shutdown(); }
     }
 

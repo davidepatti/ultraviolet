@@ -7,7 +7,7 @@ import misc.json.JsonObject;
 import protocol.LNInvoice;
 import stats.GraphJsonExporter;
 import stats.InvoiceBatch;
-import tests.JournalTrafficTest;
+import tests.PaymentTrafficTest;
 
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
@@ -24,7 +24,7 @@ public final class HTLCResolutionTest {
         check(condition.getAsBoolean(), "Fixture did not reach expected state");
     }
     private static UVNetwork manual(Path tmp, String name) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, name, "blocktime_ms=1000000\n");
+        var network = PaymentTrafficTest.fixture(tmp, name, "blocktime_ms=1000000\n");
         network.resume();
         stopDelivery(network);
         return network;
@@ -113,7 +113,7 @@ public final class HTLCResolutionTest {
     }
 
     public static void expiryRetryAndStaleReplies(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "expiry-retry", "blocktime_ms=1000000\n");
+        var network = PaymentTrafficTest.fixture(tmp, "expiry-retry", "blocktime_ms=1000000\n");
         // Two paths share a->b: a->b->d and a->b->c->d. Retrying must allocate a new ID on that same channel.
         network.getUVNode("a").getChannels().remove("fixture_a_c");
         network.getUVNode("c").getChannels().remove("fixture_a_c");
@@ -156,7 +156,7 @@ public final class HTLCResolutionTest {
     }
 
     public static void stalledClock(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "stalled-clock", "htlc_stall_timeout_ms=200\n");
+        var network = PaymentTrafficTest.fixture(tmp, "stalled-clock", "htlc_stall_timeout_ms=200\n");
         var pool = Executors.newSingleThreadExecutor();
         try {
             network.resume(); stopDelivery(network);
@@ -217,7 +217,7 @@ public final class HTLCResolutionTest {
     }
 
     public static void batchExpiry(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "batch-expiry", "blocktime_ms=10\n");
+        var network = PaymentTrafficTest.fixture(tmp, "batch-expiry", "blocktime_ms=10\n");
         try {
             network.resume(); stopDelivery(network);
             var result = network.generateInvoiceBatch("timeout receipts", 4, 1, 1000, 1000, 1000, 5000).snapshot();

@@ -35,7 +35,7 @@ trap 'rm -rf "$build_dir"' EXIT
 echo "Build directory: $build_dir"
 
 sources_file="$build_dir/sources.txt"
-find src tests tools/journal/java -name '*.java' | sort > "$sources_file"
+find src tests tools/experiments/java -name '*.java' | sort > "$sources_file"
 source_count="$(wc -l < "$sources_file" | tr -d ' ')"
 
 echo "Compiling $source_count Java source files..."

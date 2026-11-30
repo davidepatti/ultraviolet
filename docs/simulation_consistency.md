@@ -18,7 +18,7 @@ The research changes were not all suitable for direct integration. In particular
 | Research-only timeout invalidation | Replace with shared per-contract resolution of protocol expiry and late fulfillment. Preserve conservative rejection for host stalls, interruptions and integrity errors. See [HTLC resolution](htlc-resolution.md). |
 | Cleanup of unfunded opening proposals after stopping | Remove from core. A normal rejection message now releases exactly the matching proposal's reservation; stale responses cannot cancel newer proposals. Funding completion is queued to the recipient's service worker. |
 | Synchronized registry from the research checkout's uncommitted fix | Keep in core. Iteration uses snapshots; use `registerNode` instead of mutating `getUVNodeList()`. |
-| Research capture/traffic runners and exporters | Move to `tools/journal/java/`. Their one-sided opening, reserve convention, LND selection, schema and provenance constraints belong to the adapter, not general network validation. |
+| Research capture/traffic runners and exporters | Move to `tools/experiments/java/`. Their one-sided opening, reserve convention, LND selection, schema and provenance constraints belong to the adapter, not general network validation. |
 | Workspace-specific Python launchers and historical artifacts | Retain as optional research tooling. No capture, trajectory, training result or historical source checkout was regenerated or rewritten. |
 
 ## Ordinary execution
@@ -68,7 +68,7 @@ Run from the repository root with Java 24 or set `JAVA_RELEASE`:
 ```sh
 tools/determinism-regression/determinism_regression.sh
 tools/determinism-regression/compatibility_regression.sh
-python3 -B -m unittest discover -s tools/journal -p 'test_*.py' -v
+python3 -B -m unittest discover -s tools/experiments -p 'test_*.py' -v
 python3 -B -m unittest discover -s tools/dse/tests -p 'test_*.py' -v
 ```
 

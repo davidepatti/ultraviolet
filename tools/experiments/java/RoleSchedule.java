@@ -1,41 +1,44 @@
+import capture.CaptureFiles;
+import misc.json.Json;
 import misc.UVConfig;
 import misc.json.JsonArray;
 import misc.json.JsonObject;
 import network.PaymentRoles;
 import network.RoleScenario;
-import stats.JournalCaptureExporter;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-import static stats.JournalCaptureExporter.object;
+import static misc.json.JsonObject.of;
 
 /** Build a private, replayable workload from a completed named-role opening. */
 public final class RoleSchedule {
+    static final String SCHEMA = "traffic-roles-schedule-v1";
+
     public static void main(String[] args) throws Exception {
         if (args.length < 4) throw new IllegalArgumentException("Usage: RoleSchedule COMMON OUTPUT SEED CHECKPOINT=BLOCKS ...");
         Path common = Path.of(args[0]);
         long seed = Long.parseLong(args[2]);
         var config = new UVConfig(common.resolve("opening.properties").toString());
-        var complete = JournalRolesRunner.read(common.resolve("complete.json"));
+        var complete = CaptureFiles.read(common.resolve("complete.json"));
         var provenance = (Map<?, ?>) complete.get("provenance");
         Path expanded = common.resolve("expanded-config.json");
         Path oracle = common.resolve("roles.json");
-        String oracleHash = JournalRolesRunner.hash(oracle);
-        JournalRolesRunner.check(oracleHash.equals(complete.get("roles_sha256"))
-                && JournalRolesRunner.hash(expanded).equals(provenance.get("expanded_config_sha256"))
-                && JournalCaptureExporter.canonical(JournalRolesRunner.read(expanded)).equals(
-                        JournalCaptureExporter.canonical(config.getEffectiveSettings())), "Opening configuration or role oracle changed");
+        String oracleHash = CaptureFiles.hash(oracle);
+        CaptureFiles.check(oracleHash.equals(complete.get("roles_sha256"))
+                && CaptureFiles.hash(expanded).equals(provenance.get("expanded_config_sha256"))
+                && Json.canonical(CaptureFiles.read(expanded)).equals(
+                        Json.canonical(config.getEffectiveSettings())), "Opening configuration or role oracle changed");
         var roles = PaymentRoles.fromConfig(config);
-        var saved = JournalRolesRunner.read(oracle);
-        JournalRolesRunner.check(complete.get("topology_id").equals(saved.get("topology_id")), "Expected a named-role opening");
+        var saved = CaptureFiles.read(oracle);
+        CaptureFiles.check(complete.get("topology_id").equals(saved.get("topology_id")), "Expected a named-role opening");
         var nodes = (Map<?, ?>) saved.get("nodes");
         for (var entry : nodes.entrySet()) {
             var node = (Map<?, ?>) entry.getValue();
             String assigned = roles.assign((String) entry.getKey(), config.getNodeProfile((String) node.get("profile")));
-            JournalRolesRunner.check(assigned.equals(node.get("role")), "Role differs from opening oracle");
+            CaptureFiles.check(assigned.equals(node.get("role")), "Role differs from opening oracle");
         }
         var blocks = new LinkedHashMap<String, Integer>();
         for (int i = 3; i < args.length; i++) {
@@ -47,7 +50,7 @@ public final class RoleSchedule {
         var schedule = build(roles, seed, blocks);
         schedule.put("topology_id", complete.get("topology_id"));
         schedule.put("role_oracle_file_sha256", oracleHash);
-        JournalRolesRunner.create(Path.of(args[1]), schedule);
+        CaptureFiles.create(Path.of(args[1]), schedule);
     }
 
     static JsonObject build(PaymentRoles roles, long seed, Map<String, Integer> blockCounts) {
@@ -64,7 +67,7 @@ public final class RoleSchedule {
         var rows = new JsonArray();
         var segments = new JsonArray();
         var byRole = new TreeMap<String, JsonObject>();
-        for (var name : roles.names()) byRole.put(name, object("nodes", 0, "sent", 0, "received", 0));
+        for (var name : roles.names()) byRole.put(name, of("nodes", 0, "sent", 0, "received", 0));
         for (var role : assignments.values()) increment(byRole.get(role), "nodes");
         for (var seg : blockCounts.entrySet()) {
             int blocks = seg.getValue();
@@ -76,15 +79,15 @@ public final class RoleSchedule {
                 RoleScenario.Endpoints ends = demand.sample(send, receive);
                 int amount = scenario.amount(amounts);
                 int cap = Math.max(1_000, (amount + 99) / 100);
-                rows.add(object("position", start + i + 1, "segment", seg.getKey(), "segment_block", i / perBlock,
+                rows.add(of("position", start + i + 1, "segment", seg.getKey(), "segment_block", i / perBlock,
                         "sender", ends.sender(), "destination", ends.recipient(), "amount_sat", amount, "max_fee_sat", cap));
                 increment(byRole.get(assignments.get(ends.sender())), "sent");
                 increment(byRole.get(assignments.get(ends.recipient())), "received");
             }
-            segments.add(object("name", seg.getKey(), "first_index", start, "count", count, "blocks", blocks,
+            segments.add(of("name", seg.getKey(), "first_index", start, "count", count, "blocks", blocks,
                     "cumulative_requests", end, "exposure_requests_per_node", end / (double) assignments.size()));
         }
-        return object("schema", JournalRolesRunner.SCHEDULE_SCHEMA, "generator", "uv-role-scenario-v2", "seed", seed,
+        return of("schema", SCHEMA, "generator", "uv-role-scenario-v2", "seed", seed,
                 "rate_per_node_per_block", scenario.rate, "default_max_fee_sat", 1000,
                 "access", "private generator record; never a model input", "by_role", byRole, "segments", segments, "requests", rows);
     }

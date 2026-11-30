@@ -13,8 +13,8 @@ import java.util.*;
 import java.util.concurrent.Future;
 
 /** Restricted zero-invoice branch audit. Does not claim support for arbitrary traffic snapshots. */
-public final class InitialS50State {
-    private InitialS50State() {}
+public final class EvenSplitOpeningState {
+    private EvenSplitOpeningState() {}
     private static Object field(Object o, String name) {
         for (Class<?> c=o.getClass();c!=null;c=c.getSuperclass()) try {
             var f=c.getDeclaredField(name);f.setAccessible(true);return f.get(o);

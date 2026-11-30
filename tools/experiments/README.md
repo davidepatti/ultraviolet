@@ -4,7 +4,7 @@ Fresh-bootstrap capture for the separate Lightning GNN journal workspace. This i
 
 ## Boundary and output
 
-`uv_journal_capture.py` compiles a frozen copy of core `src/` and the optional Java adapters under `tools/journal/java/` with Java 24 tooling. `JournalCaptureRunner` uses the same `pauseAndDrain` boundary as terminal, DSE, save and ordinary exports. See [shared simulation consistency](../../docs/simulation_consistency.md) for core behavior and limitations.
+`opening_capture.py` compiles a frozen copy of core `src/` and the optional Java adapters under `tools/experiments/java/` with Java 24 tooling. `OpeningCaptureRunner` uses the same `pauseAndDrain` boundary as terminal, DSE, save and ordinary exports. See [shared simulation consistency](../../docs/simulation_consistency.md) for core behavior and limitations.
 
 Rejected opening proposals are now resolved by the ordinary protocol. The adapter retains `opening-cleanup.json` as an empty compatibility receipt; it no longer releases reservations after stopping. Existing captures remain historical artifacts with their original source hashes and are not rewritten by this branch.
 
@@ -21,17 +21,17 @@ A request has exactly `schema`, `purpose`, `topology_id` and `overrides`. Schema
 From this checkout, preview only:
 
 ```sh
-python3 -B tools/journal/uv_journal_capture.py --request ../a2/validation/static-capture-request.json --name preview-static-a2
+python3 -B tools/experiments/opening_capture.py --request ../a2/validation/static-capture-request.json --name preview-static-a2
 ```
 
 Only an explicit `--execute` starts a bootstrap. `--java`/`--javac` select existing binaries; no dependency is installed. A bounded process timeout defaults to 180 seconds. Read-only validation of the saved acceptance capture:
 
 ```sh
-python3 -B tools/journal/uv_journal_capture.py --validate ../a2/validation/captures/static-opening-2026-10-27
+python3 -B tools/experiments/opening_capture.py --validate ../a2/validation/captures/static-opening-2026-10-27
 ```
 
 Do not reuse the acceptance request as a pilot request. Neither saved-state loading nor exact F/U import has been implemented. Those remain later simulator-replay/B work.
 
 ## Checks
 
-Run the repository's full `tools/determinism-regression/determinism_regression.sh` with Java 24, and `python3 -B -m unittest discover -s tools/journal -v`. The Java suite includes journal fixture checks; Python tests cover tampering, duplicate captures, safe paths, preview-only behavior and refusal of load specifications. Live acceptance is a separate small capture, not part of the deterministic fixtures.
+Run the repository's full `tools/determinism-regression/determinism_regression.sh` with Java 24, and `python3 -B -m unittest discover -s tools/experiments -v`. The Java suite includes journal fixture checks; Python tests cover tampering, duplicate captures, safe paths, preview-only behavior and refusal of load specifications. Live acceptance is a separate small capture, not part of the deterministic fixtures.

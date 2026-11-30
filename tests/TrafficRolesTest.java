@@ -1,9 +1,9 @@
 package tests;
 
+import misc.json.JsonObject;
 import misc.UVConfig;
 import network.*;
-import stats.JournalCaptureExporter;
-import stats.JournalTrafficExporter;
+import stats.SettledChannelStateExporter;
 import topology.PathFinderFactory;
 
 import java.nio.file.*;
@@ -93,11 +93,11 @@ public final class TrafficRolesTest {
                 }
             }
             check(directions > 0, "live opening policies exercised");
-            var graph = JournalTrafficExporter.build(boot, "test", "opening", JournalCaptureExporter.object()).publicGraph();
+            var graph = SettledChannelStateExporter.build(boot, "test", "opening", JsonObject.of()).publicGraph();
             check(!graph.toString().contains("collector") && !graph.toString().contains("merchant"), "private roles absent from public graph");
             Path state = tmp.resolve("named-roles.dat");
-            boot.saveInitialOBranch(state.toString(), SRC);
-            check(restored.loadInitialOBranch(state.toString(), SRC), "restore named-role opening");
+            boot.saveOpeningSnapshot(state.toString(), SRC);
+            check(restored.loadOpeningSnapshot(state.toString(), SRC), "restore named-role opening");
             check(restored.getPaymentRoles().assignments().equals(assignments), "restored roles match");
             // A pre-registry synthetic snapshot must fail before replacing a usable named-role network.
             Path old = tmp.resolve("old-config.dat");
@@ -220,34 +220,34 @@ public final class TrafficRolesTest {
             roles = boot.getPaymentRoles().assignments();
             check(roles.keySet().equals(boot.getUVNodeList().keySet()), "every node has one role");
             for (var node : boot.getUVNodeList().values()) node.setPathFinder(PathFinderFactory.of(PathFinderFactory.Strategy.LND, cfg));
-            JournalTrafficExporter.build(boot, "fixture", "o", JournalCaptureExporter.object("fixture", true));
-            fingerprint = boot.initialOFingerprint();
-            boot.saveInitialOBranch(snap.toString(), SRC);
-            check(fingerprint.equals(boot.initialOFingerprint()), "save leaves O state unchanged");
-            rejects("O snapshot is not an S50 branch", () -> boot.saveInitialS50Branch(tmp.resolve("x.dat").toString(), SRC));
+            SettledChannelStateExporter.build(boot, "fixture", "o", JsonObject.of("fixture", true));
+            fingerprint = boot.openingFingerprint();
+            boot.saveOpeningSnapshot(snap.toString(), SRC);
+            check(fingerprint.equals(boot.openingFingerprint()), "save leaves O state unchanged");
+            rejects("O snapshot is not an S50 branch", () -> boot.saveEvenSplitOpeningSnapshot(tmp.resolve("x.dat").toString(), SRC));
         } finally { boot.shutdown(); }
 
         // Independent restores are identical; wrong source or contract is rejected.
         var o1 = new UVNetwork(cfg); var o2 = new UVNetwork(cfg); var s50 = new UVNetwork(cfg);
         try {
-            check(o1.loadInitialOBranch(snap.toString(), SRC) && o2.loadInitialOBranch(snap.toString(), SRC) && s50.loadInitialOBranch(snap.toString(), SRC), "strict O restore");
-            check(o1.initialOFingerprint().equals(fingerprint) && o2.initialOFingerprint().equals(fingerprint), "restored fingerprint equals saved");
+            check(o1.loadOpeningSnapshot(snap.toString(), SRC) && o2.loadOpeningSnapshot(snap.toString(), SRC) && s50.loadOpeningSnapshot(snap.toString(), SRC), "strict O restore");
+            check(o1.openingFingerprint().equals(fingerprint) && o2.openingFingerprint().equals(fingerprint), "restored fingerprint equals saved");
             var wrong = new UVNetwork(cfg);
-            try { check(!wrong.loadInitialOBranch(snap.toString(), "b".repeat(64)), "wrong producer hash rejected"); } finally { wrong.shutdown(); }
+            try { check(!wrong.loadOpeningSnapshot(snap.toString(), "b".repeat(64)), "wrong producer hash rejected"); } finally { wrong.shutdown(); }
             var asS50 = new UVNetwork(cfg);
-            try { check(!asS50.loadInitialS50Branch(snap.toString(), SRC), "O snapshot rejected by S50 contract"); } finally { asS50.shutdown(); }
+            try { check(!asS50.loadEvenSplitOpeningSnapshot(snap.toString(), SRC), "O snapshot rejected by S50 contract"); } finally { asS50.shutdown(); }
             // Byte-level integrity is the runner's job (snapshot SHA-256 bound in complete.json); the loader
             // must still reject a structurally corrupt file rather than restore part of it.
             byte[] bytes = Files.readAllBytes(snap); Path bad = tmp.resolve("truncated.dat"); Files.write(bad, Arrays.copyOf(bytes, bytes.length * 2 / 3));
             var tampered = new UVNetwork(cfg);
-            try { check(!tampered.loadInitialOBranch(bad.toString(), SRC), "truncated snapshot rejected"); } catch (RuntimeException e) { passed++; } finally { tampered.shutdown(); }
+            try { check(!tampered.loadOpeningSnapshot(bad.toString(), SRC), "truncated snapshot rejected"); } catch (RuntimeException e) { passed++; } finally { tampered.shutdown(); }
 
             order = adjacencyOrder(o1);
             var before = balances(o1);
             check(adjacencyOrder(o2).equals(order), "routing iteration order survives independent restores");
             check(balances(o2).equals(before), "restores have identical balances");
-            JournalTrafficExporter.build(o2, "fixture", "start", JournalCaptureExporter.object("fixture", true));
-            var receipt = s50.initializeExactS50(1234);
+            SettledChannelStateExporter.build(o2, "fixture", "start", JsonObject.of("fixture", true));
+            var receipt = s50.initializeEvenSplitBalances(1234);
             check(receipt.get("invoice_requests").equals(0), "S50 from the O branch");
             Map<String, String> t2 = new TreeMap<>(), t3 = new TreeMap<>();
             for (var node : o2.getUVNodeList().values()) for (var c : node.getChannels().values()) t2.put(c.getChannelId() + node.getPubKey(), c.getPolicy(node.getPubKey()).getBaseFee() + ":" + c.getPolicy(node.getPubKey()).getFeePpm());
@@ -275,8 +275,8 @@ public final class TrafficRolesTest {
                 check(fee <= Math.max(1000, amount / 100), "route respects its invoice fee cap");
                 check(!((List<?>) r.get("hops")).isEmpty(), "route has hops");
             }
-            var after = JournalTrafficExporter.build(o2, "fixture", "seg1", JournalCaptureExporter.object("fixture", true));
-            check(after.publicGraph().equals(JournalTrafficExporter.build(o2, "fixture", "seg1b", JournalCaptureExporter.object("fixture", true)).publicGraph()), "settled public graph stable");
+            var after = SettledChannelStateExporter.build(o2, "fixture", "seg1", JsonObject.of("fixture", true));
+            check(after.publicGraph().equals(SettledChannelStateExporter.build(o2, "fixture", "seg1b", JsonObject.of("fixture", true)).publicGraph()), "settled public graph stable");
             rejects("bad fee cap", () -> o1.generateScheduledInvoiceBatch("bad", 0.25, 1,
                     List.of(new UVNetwork.ScheduledInvoice(1, 0, nodes.get(0), nodes.get(1), 1000, -2),
                             new UVNetwork.ScheduledInvoice(2, 0, nodes.get(1), nodes.get(2), 1000, -1),

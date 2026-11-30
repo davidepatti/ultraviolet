@@ -1,10 +1,10 @@
 # Journal O/T continuation and capture
 
-The dedicated `uv_journal_traffic.py` launcher runs one fresh profile-generated opening and continues the **same in-memory network** through native invoice batches. It writes only inside the adjacent journal `b` workspace. It cannot load a saved state, randomize balances, run a stage automatically or train a model. The core sampler and lifecycle are shared with terminal and DSE execution; historical adapter schemas remain available.
+The dedicated `payment_traffic.py` launcher runs one fresh profile-generated opening and continues the **same in-memory network** through native invoice batches. It writes only inside the adjacent journal `b` workspace. It cannot load a saved state, randomize balances, run a stage automatically or train a model. The core sampler and lifecycle are shared with terminal and DSE execution; historical adapter schemas remain available.
 
 ## Lifecycle and accounting
 
-`JournalTrafficRunner`, under `tools/journal/java/`, captures a settled opening using the ordinary core lifecycle, checks the experiment's one-sided O constraint, explicitly selects LND, and continues the same network. Profiles, graph objects, balances, RNG state and invoice identities are not reset. Rejected channel openings resolve through the normal protocol; the historical opening-cleanup receipt is empty.
+`PaymentTrafficRunner`, under `tools/experiments/java/`, captures a settled opening using the ordinary core lifecycle, checks the experiment's one-sided O constraint, explicitly selects LND, and continues the same network. Profiles, graph objects, balances, RNG state and invoice identities are not reset. Rejected channel openings resolve through the normal protocol; the historical opening-cleanup receipt is empty.
 
 `generateInvoiceBatch` supplies the configured synthetic sender and distinct-recipient law, inclusive integer amounts, rate rounding, per-request outcomes and shared drain boundary. Unique invoice identities, managed queued work, synchronized outcomes and HTLC resolution also apply to normal terminal and DSE execution. The adapter translates the generic `uv-invoice-batch-v1` receipt into the historical `journal-ot-invoices-v1` schema for its consumers.
 
@@ -27,13 +27,13 @@ Pilot execution additionally requires an exact request in `b/configs/ot-pilot-pl
 Preview a tiny acceptance request from this checkout:
 
 ```sh
-python3 -B tools/journal/uv_journal_traffic.py --request ../b/validation/ot-implementation-2026-10-28/acceptance-request.json --name preview-ot
+python3 -B tools/experiments/payment_traffic.py --request ../b/validation/ot-implementation-2026-10-28/acceptance-request.json --name preview-ot
 ```
 
 Preview does not build, create an output directory or simulate. `--execute` explicitly starts that one request; `--java`, `--javac` and `--timeout` select existing tooling and the enclosing process deadline. No dependency installation occurs. Read-only verification of the final saved acceptance:
 
 ```sh
-python3 -B tools/journal/uv_journal_traffic.py --validate ../b/validation/captures/native-ot-acceptance-2026-10-28-v2
+python3 -B tools/experiments/payment_traffic.py --validate ../b/validation/captures/native-ot-acceptance-2026-10-28-v2
 ```
 
 Paths are derived from `b/validation/captures` or `b/incoming`; existing names, arbitrary destinations, traversal and redirected directories are rejected. F/U and all completed A1/A2 files remain separate.

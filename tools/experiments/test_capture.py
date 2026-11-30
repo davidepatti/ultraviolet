@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-import uv_journal_capture as capture
+import opening_capture as capture
 
 
 def put(path, value):
@@ -145,7 +145,7 @@ class CaptureTests(unittest.TestCase):
             capture.validate_capture(self.root)
 
     def test_no_overwrite_escape_or_b2c_destination(self):
-        a2 = self.root / "gnn-lightning-journal/a2"
+        a2 = self.root / "independent-study/openings"
         (a2 / "configs").mkdir(parents=True)
         put(a2 / "configs/study.json", {})
         valid = capture.output_path(a2, "acceptance", "fresh")
@@ -154,7 +154,7 @@ class CaptureTests(unittest.TestCase):
             capture.output_path(a2, "acceptance", "fresh")
         with self.assertRaisesRegex(ValueError, "Invalid capture name"):
             capture.output_path(a2, "acceptance", "../b2c")
-        with self.assertRaisesRegex(ValueError, "Not the journal"):
+        with self.assertRaisesRegex(ValueError, "workspace"):
             capture.output_path(self.root / "b2c", "acceptance", "fresh")
         (a2 / "incoming").symlink_to(self.root, target_is_directory=True)
         with self.assertRaisesRegex(ValueError, "symlink"):
@@ -170,15 +170,13 @@ class CaptureTests(unittest.TestCase):
             capture.validate_request(bad)
 
     def test_preview_has_no_build_or_capture(self):
-        a2 = self.root / "gnn-lightning-journal/a2"
+        a2 = self.root / "independent-study/openings"
         (a2 / "configs").mkdir(parents=True)
         (a2 / "preflight").mkdir()
         put(a2 / "configs/study.json", {})
         for stage in ("pilot", "main"):
             put(a2 / f"preflight/{stage}-plan.json", {"topologies": []})
-        validate = capture.validate_request
         with mock.patch.object(capture, "A2", a2), \
-                mock.patch.object(capture, "validate_request", side_effect=lambda request: validate(request, a2)), \
                  mock.patch.object(sys, "argv", ["capture", "--request", str(self.root / "request.json"), "--name", "preview-contract-test"]), \
                 mock.patch.object(capture, "capture", side_effect=AssertionError("No execution during preview")), \
                 mock.patch("sys.stdout", new_callable=io.StringIO) as output:

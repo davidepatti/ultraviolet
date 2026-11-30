@@ -54,7 +54,7 @@ public final class DseSnapshotTest {
 
     public static void settings(Path tmp) throws Exception {
         Path directory = Files.createDirectory(tmp.resolve("dse-snapshot-settings"));
-        var source = JournalTrafficTest.fixture(directory, "source");
+        var source = PaymentTrafficTest.fixture(directory, "source");
         Path snapshot = directory.resolve("base.dat"), base = Path.of(source.getConfig().getSourcePath());
         try { source.saveStatus(snapshot.toString()); } finally { source.shutdown(); }
         byte[] originalSnapshot = Files.readAllBytes(snapshot);

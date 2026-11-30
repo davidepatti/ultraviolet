@@ -147,7 +147,7 @@ public final class LifecycleConcurrencyTest {
 
     public static void runningCancellation(Path tmp) throws Exception {
         for (boolean interrupt : new boolean[] { false, true }) {
-            var network = JournalTrafficTest.fixture(tmp, "cancel-running-" + interrupt, "max_threads=2\n");
+            var network = PaymentTrafficTest.fixture(tmp, "cancel-running-" + interrupt, "max_threads=2\n");
             var sender = gateSender(network);
             var pool = Executors.newSingleThreadExecutor();
             try {
@@ -171,7 +171,7 @@ public final class LifecycleConcurrencyTest {
 
     public static void queuedCancellation(Path tmp) throws Exception {
         for (boolean interrupt : new boolean[] { false, true }) {
-            var network = JournalTrafficTest.fixture(tmp, "cancel-queued-" + interrupt, "max_threads=2\n");
+            var network = PaymentTrafficTest.fixture(tmp, "cancel-queued-" + interrupt, "max_threads=2\n");
             var sender = gateSender(network);
             try {
                 network.resume();

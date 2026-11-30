@@ -123,12 +123,12 @@ public class DeterminismRegressionTest {
                     () -> assertNetworkReportIsDeterministic(workDir, topologyPath)
             );
 
-            runCase("Journal capture contracts", "Checks resolved defaults, public/oracle separation, canonical IDs and rejection of unsettled/inconsistent opening fixtures.", () -> JournalCaptureTest.run(workDir));
-            runCase("Opening rejection and reservations", "Verifies protocol rejection releases exact reservations once and stale responses cannot cancel a new proposal.", () -> JournalCaptureTest.assertOpeningRejections(workDir));
-            runCase("Journal O/T lifecycle and routed payments", "Handcrafted four-node network: retry, multihop settlement, unchanged public/profile state, pause/resume and native batch sampling/accounting.", () -> JournalTrafficTest.lifecycleAndPayments(workDir));
-            runCase("Journal O/T failure boundaries", "Reject unresolved forwarded state and task/service exceptions; verify wide-integer amounts and duplicate outcome rejection.", () -> JournalTrafficTest.rejectionAndAccounting(workDir));
-            runCase("Journal O/T queued invoice tasks", "Delayed task failures leave empty protocol queues; require completion and preserve all 16 exception receipts.", () -> JournalTrafficTest.queuedTaskExceptions(workDir));
-            runCase("Shared HTLC expiry resolution", "A stopped recipient expires safely, releases every reservation, and yields a valid settled failure.", () -> JournalTrafficTest.expiryAndTimeout(workDir));
+            runCase("Opening capture contracts", "Checks resolved defaults, public/oracle separation, canonical IDs and rejection of unsettled/inconsistent opening fixtures.", () -> OpeningCaptureTest.run(workDir));
+            runCase("Opening rejection and reservations", "Verifies protocol rejection releases exact reservations once and stale responses cannot cancel a new proposal.", () -> OpeningCaptureTest.assertOpeningRejections(workDir));
+            runCase("Payment traffic lifecycle and routed payments", "Handcrafted four-node network: retry, multihop settlement, unchanged public/profile state, pause/resume and native batch sampling/accounting.", () -> PaymentTrafficTest.lifecycleAndPayments(workDir));
+            runCase("Payment traffic failure boundaries", "Reject unresolved forwarded state and task/service exceptions; verify wide-integer amounts and duplicate outcome rejection.", () -> PaymentTrafficTest.rejectionAndAccounting(workDir));
+            runCase("Payment traffic queued invoice tasks", "Delayed task failures leave empty protocol queues; require completion and preserve all 16 exception receipts.", () -> PaymentTrafficTest.queuedTaskExceptions(workDir));
+            runCase("Shared HTLC expiry resolution", "A stopped recipient expires safely, releases every reservation, and yields a valid settled failure.", () -> PaymentTrafficTest.expiryAndTimeout(workDir));
             runCase("Late fulfillment and duplicate replies", "An accepted preimage wins over expiry; delayed replies cannot debit twice or lose intermediary fees.", () -> network.HTLCResolutionTest.lateFulfillment(workDir));
             runCase("Expiry retry and stale messages", "An expired attempt resolves before retry; stale replies and duplicate adds cannot affect the new contract.", () -> network.HTLCResolutionTest.expiryRetryAndStaleReplies(workDir));
             runCase("Host watchdog boundary", "A stopped clock remains an infrastructure failure and preserves unresolved state.", () -> network.HTLCResolutionTest.stalledClock(workDir));

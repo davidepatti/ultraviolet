@@ -8,11 +8,11 @@ import java.util.*;
 import java.util.concurrent.Future;
 
 /**
- * Restricted zero-invoice genuine-opening (O) branch audit, the counterpart of {@link InitialS50State}.
- * Every channel must be an untouched one-sided opening; fingerprints reuse InitialS50State's digest.
+ * Restricted zero-invoice genuine-opening (O) branch audit, the counterpart of {@link EvenSplitOpeningState}.
+ * Every channel must be an untouched one-sided opening; fingerprints reuse EvenSplitOpeningState's digest.
  */
-public final class InitialOState {
-    private InitialOState() {}
+public final class UnilateralOpeningState {
+    private UnilateralOpeningState() {}
     private static Object field(Object o, String name) {
         for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) try {
             var f = c.getDeclaredField(name); f.setAccessible(true); return f.get(o);
@@ -36,7 +36,7 @@ public final class InitialOState {
             var strategy = (PathFinderFactory.Strategy) field(node, "savedPathFinderStrategy");
             var expected = PathFinderFactory.of(strategy, config);
             if (reading) node.setPathFinder(expected);
-            check(node.getPathFinder() != null && InitialS50State.digest(node.getPathFinder()).equals(InitialS50State.digest(expected)), "Unsupported mutable pathfinder state");
+            check(node.getPathFinder() != null && EvenSplitOpeningState.digest(node.getPathFinder()).equals(EvenSplitOpeningState.digest(expected)), "Unsupported mutable pathfinder state");
             Collection<?> peers = node.getPeers() == null ? (Collection<?>) field(node, "saved_peers_id") : node.getPeers().keySet();
             check(peers != null && nodes.keySet().containsAll(peers), "Invalid initial peer identities");
             if (node.getPeers() != null) for (var e : node.getPeers().entrySet()) check(nodes.get(e.getKey()) == e.getValue(), "Foreign initial peer object");

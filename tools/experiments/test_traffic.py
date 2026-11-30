@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import uv_journal_traffic as ot
+import payment_traffic as ot
 
 class TrafficRequestTests(unittest.TestCase):
     def setUp(self):
@@ -34,9 +34,7 @@ class TrafficRequestTests(unittest.TestCase):
 
     def test_request_and_preview_do_not_launch(self):
         ot.validate_request(self.request, self.b)
-        validate = ot.validate_request
-        with patch.object(ot, 'B', self.b), patch.object(ot, 'validate_request', side_effect=lambda r: validate(r, self.b)), \
-             patch.object(sys,'argv',['uv_journal_traffic','--request',str(self.request_path),'--name','preview-ot-no-run']), \
+        with patch.object(sys,'argv',['payment_traffic','--workspace',str(self.b),'--request',str(self.request_path),'--name','preview-ot-no-run']), \
              patch.object(ot,'capture',side_effect=AssertionError('No simulation permitted')), \
              patch('builtins.print'):
             ot.main()

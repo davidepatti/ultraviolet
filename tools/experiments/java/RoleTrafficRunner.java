@@ -1,3 +1,5 @@
+import static capture.CaptureFiles.*;
+
 import misc.UVConfig;
 import misc.json.*;
 import network.UVNetwork;
@@ -9,8 +11,8 @@ import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
 
-import static stats.JournalCaptureExporter.object;
-import static stats.JournalCaptureExporter.sha256;
+import static misc.json.JsonObject.of;
+import static misc.CryptoKit.sha256Hex;
 
 /**
  * Traffic-role study producer (capture only; no model, calibration or test entry point).
@@ -23,22 +25,13 @@ import static stats.JournalCaptureExporter.sha256;
  * Run from a directory named {@code runtime} whose parent holds request.json and source-manifest.json;
  * every output is created exclusively (an existing file is an error).
  */
-public final class JournalRolesRunner {
+public final class RoleTrafficRunner {
     static final String BOOT_SCHEMA = "traffic-roles-bootstrap-request-v1";
     static final String BRANCH_SCHEMA = "traffic-roles-branch-request-v1";
-    static final String SCHEDULE_SCHEMA = "traffic-roles-schedule-v1";
 
-    static JsonObject read(Path p) throws Exception { try (var r = Files.newBufferedReader(p)) { return Json.parseObject(r); } }
-    static String hash(Path p) throws Exception { return sha256(Files.readAllBytes(p)); }
-    static String create(Path p, Object value) throws Exception {
-        byte[] bytes = (JournalCaptureExporter.canonical(value) + "\n").getBytes(StandardCharsets.UTF_8);
-        Files.write(p, bytes, StandardOpenOption.CREATE_NEW);
-        return sha256(bytes);
-    }
-    static void check(boolean x, String m) { if (!x) throw new IllegalStateException(m); }
     static int integer(Map<?, ?> row, String key) { return ((Number) row.get(key)).intValue(); }
     static long longValue(Map<?, ?> row, String key) { return ((Number) row.get(key)).longValue(); }
-    static String opaque(String channelId) { return "jch-" + sha256(channelId.getBytes(StandardCharsets.UTF_8)); }
+    static String opaque(String channelId) { return "jch-" + sha256Hex(channelId.getBytes(StandardCharsets.UTF_8)); }
 
     /** Check each settled capture against the public graph recorded at opening. */
     static JsonObject capture(UVNetwork n, Path out, String topology, String cp, long cumulative, JsonObject provenance,
@@ -46,12 +39,12 @@ public final class JournalRolesRunner {
         Path d = out.resolve("checkpoints").resolve(cp);
         Files.createDirectories(d.getParent());
         Files.createDirectory(d);
-        var first = JournalTrafficExporter.build(n, topology, cp, provenance);
-        var again = JournalTrafficExporter.build(n, topology, cp, provenance);
+        var first = SettledChannelStateExporter.build(n, topology, cp, provenance);
+        var again = SettledChannelStateExporter.build(n, topology, cp, provenance);
         check(first.equals(again), "Paused capture changed");
         String pub = (String) first.truth().get("public_fingerprint");
         check(expectedPublic == null || pub.equals(expectedPublic), "Public graph differs from the opening");
-        var files = object("public.json", create(d.resolve("public.json"), first.publicGraph()),
+        var files = of("public.json", create(d.resolve("public.json"), first.publicGraph()),
                 "truth.json", create(d.resolve("truth.json"), first.truth()),
                 "private.json", create(d.resolve("private.json"), first.privateState()));
         if (batch != null) files.put("invoices.json", create(d.resolve("invoices.json"), batch));
@@ -64,11 +57,11 @@ public final class JournalRolesRunner {
                 row.put("hops", hops);
                 rows.add(row);
             }
-            files.put("routes.json", create(d.resolve("routes.json"), object("schema", "traffic-roles-routes-v1",
+            files.put("routes.json", create(d.resolve("routes.json"), of("schema", "traffic-roles-routes-v1",
                     "note", "successful invoices only; sender's planned path, edges as recorded by UV Path (direction per edge)",
                     "routes", rows)));
         }
-        var receipt = object("schema", "traffic-roles-checkpoint-v1", "topology_id", topology, "checkpoint", cp,
+        var receipt = of("schema", "traffic-roles-checkpoint-v1", "topology_id", topology, "checkpoint", cp,
                 "cumulative_requests", cumulative, "files_sha256", files, "public_fingerprint", pub,
                 "structural_fingerprint", first.truth().get("structural_fingerprint"));
         create(d.resolve("capture.json"), receipt);
@@ -82,7 +75,7 @@ public final class JournalRolesRunner {
         for (var node : n.getUVNodeList().values()) {
             var key = node.getPubKey();
             var policy = roles.forwardingPolicy(key);
-            nodes.put(key, object("role", roles.roleOf(key), "base_msat", policy.getBaseFee(), "rate_ppm", policy.getFeePpm()));
+            nodes.put(key, of("role", roles.roleOf(key), "base_msat", policy.getBaseFee(), "rate_ppm", policy.getFeePpm()));
             for (var channel : node.getChannels().values()) {
                 var actual = channel.getPolicy(key);
                 check(actual.getBaseFee() == policy.getBaseFee() && actual.getFeePpm() == policy.getFeePpm(),
@@ -91,9 +84,9 @@ public final class JournalRolesRunner {
                         .put(key, List.of(actual.getBaseFee(), actual.getFeePpm(), actual.getCLTVDelta()));
             }
         }
-        return object("mode", "configured_opening", "seed", roles.description().get("seed"), "channels", table.size(),
+        return of("mode", "configured_opening", "seed", roles.description().get("seed"), "channels", table.size(),
                 "node_policies", nodes, "directed_policy_table_sha256",
-                sha256(JournalCaptureExporter.canonical(table).getBytes(StandardCharsets.UTF_8)));
+                sha256Hex(Json.canonical(table).getBytes(StandardCharsets.UTF_8)));
     }
 
     public static void main(String[] args) {
@@ -117,7 +110,7 @@ public final class JournalRolesRunner {
             var configHash = create(out.resolve("expanded-config.json"), config.getEffectiveSettings());
             UVNetwork.Log = x -> {};
             n = new UVNetwork(config);
-            var provenance = object("capture_id", UUID.randomUUID().toString(), "parent_id", topology, "mode", mode,
+            var provenance = of("capture_id", UUID.randomUUID().toString(), "parent_id", topology, "mode", mode,
                     "bootstrap_seed", config.getMasterSeed(), "source_tree_sha256", sourceHash,
                     "source_manifest_sha256", hash(out.resolve("source-manifest.json")), "request_sha256", hash(out.resolve("request.json")),
                     "expanded_config_sha256", configHash, "created_at_utc", Instant.now().toString(), "pathfinder", "lnd");
@@ -136,16 +129,16 @@ public final class JournalRolesRunner {
                 for (var node : n.getUVNodeList().values()) node.setPathFinder(PathFinderFactory.of(PathFinderFactory.Strategy.LND, config));
                 var assignment = new JsonObject();
                 for (var node : new TreeMap<>(n.getUVNodeList()).values())
-                    assignment.put(node.getPubKey(), object("profile", node.getProfile().getName(), "role", roles.roleOf(node.getPubKey())));
-                var rolesHash = create(out.resolve("roles.json"), object("schema", "traffic-roles-private-roles-v1",
+                    assignment.put(node.getPubKey(), of("profile", node.getProfile().getName(), "role", roles.roleOf(node.getPubKey())));
+                var rolesHash = create(out.resolve("roles.json"), of("schema", "traffic-roles-private-roles-v1",
                         "topology_id", topology, "access", "oracle-only; never a model input",
                         "model", roles.description(), "nodes", assignment));
                 var opening = capture(n, out, topology, "o-bootstrap", 0, provenance, null, null, null);
-                String fingerprint = n.initialOFingerprint();
-                create(out.resolve("initial-o-description.json"), n.initialODescription());
-                n.saveInitialOBranch(out.resolve("initial-o.dat").toString(), sourceHash);
-                check(fingerprint.equals(n.initialOFingerprint()), "Save changed initial O state");
-                create(out.resolve("complete.json"), object("schema", "traffic-roles-common-v1", "topology_id", topology,
+                String fingerprint = n.openingFingerprint();
+                create(out.resolve("initial-o-description.json"), n.openingDescription());
+                n.saveOpeningSnapshot(out.resolve("initial-o.dat").toString(), sourceHash);
+                check(fingerprint.equals(n.openingFingerprint()), "Save changed initial O state");
+                create(out.resolve("complete.json"), of("schema", "traffic-roles-common-v1", "topology_id", topology,
                         "provenance", provenance, "initial_state_fingerprint", fingerprint,
                         "snapshot_sha256", hash(out.resolve("initial-o.dat")), "roles_sha256", rolesHash,
                         "opening_public_fingerprint", opening.get("public_fingerprint"),
@@ -157,14 +150,14 @@ public final class JournalRolesRunner {
                 Path schedulePath = Path.of((String) request.get("schedule_path"));
                 var parent = read(common.resolve("complete.json"));
                 var schedule = read(schedulePath);
-                check(SCHEDULE_SCHEMA.equals(schedule.get("schema")), "Wrong schedule schema");
+                check(RoleSchedule.SCHEMA.equals(schedule.get("schema")), "Wrong schedule schema");
                 check(topology.equals(parent.get("topology_id")) && topology.equals(schedule.get("topology_id")), "Parent identity mismatch");
                 check(hash(common.resolve("initial-o.dat")).equals(parent.get("snapshot_sha256")), "Snapshot changed");
                 check(hash(common.resolve("roles.json")).equals(parent.get("roles_sha256")), "Roles oracle changed");
                 check(hash(schedulePath).equals(request.get("schedule_sha256")), "Schedule changed");
                 check(sourceHash.equals(((Map<?, ?>) parent.get("provenance")).get("source_tree_sha256")), "Parent source mismatch");
-                check(n.loadInitialOBranch(common.resolve("initial-o.dat").toString(), sourceHash), "Strict O branch rejected: " + n.getLastLoadStatusError());
-                String initial = n.initialOFingerprint();
+                check(n.loadOpeningSnapshot(common.resolve("initial-o.dat").toString(), sourceHash), "Strict O branch rejected: " + n.getLastLoadStatusError());
+                String initial = n.openingFingerprint();
                 check(initial.equals(parent.get("initial_state_fingerprint")), "Branch operative state mismatch");
                 check(n.getConfig().getEffectiveSettings().equals(config.getEffectiveSettings()), "Restored config differs");
                 provenance.put("common_snapshot_sha256", parent.get("snapshot_sha256"));
@@ -176,8 +169,8 @@ public final class JournalRolesRunner {
                 String allocation = (String) request.get("allocation");
                 check(Set.of("o", "s50").contains(allocation), "allocation must be o or s50");
                 Map<String, Object> allocationReceipt = allocation.equals("s50")
-                        ? n.initializeExactS50(longValue(request, "s50_traffic_seed"))
-                        : object("allocation", "genuine-opening", "note", "native RNG unused under saved-schedule replay");
+                        ? n.initializeEvenSplitBalances(longValue(request, "s50_traffic_seed"))
+                        : of("allocation", "genuine-opening", "note", "native RNG unused under saved-schedule replay");
                 // Verify the realized opening fees and private role assignment.
                 var rolesFile = read(common.resolve("roles.json"));
                 Map<String, String> roles = new TreeMap<>();
@@ -186,11 +179,11 @@ public final class JournalRolesRunner {
                         "Schedule must be bound to the opening role oracle");
                 check(roles.equals(n.getPaymentRoles().assignments()), "Restored role assignment differs from oracle");
                 var feeReceipt = openingFees(n);
-                create(out.resolve("branch-initialization.json"), object("schema", "traffic-roles-branch-init-v2",
+                create(out.resolve("branch-initialization.json"), of("schema", "traffic-roles-branch-init-v2",
                         "allocation", allocation, "allocation_receipt", allocationReceipt,
-                        "fee_receipt_public", object("mode", feeReceipt.get("mode"), "seed", feeReceipt.get("seed"),
+                        "fee_receipt_public", of("mode", feeReceipt.get("mode"), "seed", feeReceipt.get("seed"),
                                 "directed_policy_table_sha256", feeReceipt.get("directed_policy_table_sha256"), "channels", feeReceipt.get("channels"))));
-                create(out.resolve("node-policies.json"), object("schema", "traffic-roles-private-node-policies-v1",
+                create(out.resolve("node-policies.json"), of("schema", "traffic-roles-private-node-policies-v1",
                         "access", "oracle-only; never a model input", "topology_id", topology, "nodes", feeReceipt.get("node_policies")));
                 String publicFingerprint = (String) Objects.requireNonNull(parent.get("opening_public_fingerprint"));
                 capture(n, out, topology, "start", 0, provenance, publicFingerprint, null, null);
@@ -237,7 +230,7 @@ public final class JournalRolesRunner {
                     summaries.add(batch.get("summary"));
                 }
                 check(cumulative == rows.size(), "Schedule not fully replayed");
-                create(out.resolve("complete.json"), object("schema", "traffic-roles-trajectory-v2", "topology_id", topology,
+                create(out.resolve("complete.json"), of("schema", "traffic-roles-trajectory-v2", "topology_id", topology,
                         "branch_id", request.get("branch_id"), "provenance", provenance, "initial_state_fingerprint", initial,
                         "opening_public_fingerprint", publicFingerprint, "total_requests", cumulative, "summaries", summaries,
                         "settled", true, "native_seconds", (System.nanoTime() - start) / 1e9));

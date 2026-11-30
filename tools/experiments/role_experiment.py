@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from uv_journal_capture import create_json, read, require, sha, source_snapshot
+from capture_files import create_json, read, require, sha, source_snapshot
 
 
 def main():
@@ -73,7 +73,7 @@ def main():
             request.update(allocation="o", branch_id=out.name, common_path=str(common), schedule_path=str(schedule),
                            schedule_sha256=sha(schedule.read_bytes()))
         create_json(out / "request.json", request)
-        subprocess.run([*java, "JournalRolesRunner", mode], cwd=runtime, check=True, timeout=args.timeout)
+        subprocess.run([*java, "RoleTrafficRunner", mode], cwd=runtime, check=True, timeout=args.timeout)
     if opening:
         require((out / "opening.properties").is_file(), "Expected a configuration with named roles")
     print(out / "complete.json")

@@ -1,5 +1,6 @@
 package stats;
 
+import misc.CryptoKit;
 import misc.json.Json;
 import misc.json.JsonArray;
 import misc.json.JsonObject;
@@ -9,52 +10,17 @@ import network.UVNetwork;
 import network.UVNode;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Versioned journal export. The legacy omniscient exporter is deliberately unchanged. */
-public final class JournalCaptureExporter {
+/** Public graph and private truth at a genuine, unilateral channel opening. */
+public final class OpeningStateExporter {
     public record Records(JsonArray nodes, JsonArray channels, JsonArray truth, String fingerprint) {}
     public record Capture(JsonObject publicGraph, JsonObject openingTruth) {}
 
-    private JournalCaptureExporter() {}
-
-    public static JsonObject object(Object... pairs) {
-        JsonObject result = new JsonObject();
-        for (int i = 0; i < pairs.length; i += 2) result.put((String) pairs[i], pairs[i + 1]);
-        return result;
-    }
-
-    public static String sha256(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    public static Object sorted(Object value) {
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> result = new TreeMap<>();
-            map.forEach((key, item) -> result.put((String) key, sorted(item)));
-            return result;
-        }
-        if (value instanceof Iterable<?> list) {
-            List<Object> result = new ArrayList<>();
-            list.forEach(item -> result.add(sorted(item)));
-            return result;
-        }
-        return value;
-    }
-
-    public static String canonical(Object value) {
-        return Json.stringify(sorted(value));
-    }
+    private OpeningStateExporter() {}
 
     private static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);
@@ -64,7 +30,7 @@ public final class JournalCaptureExporter {
         require(policy != null, "Missing directional policy: " + context);
         require(policy.getBaseFee() >= 0 && policy.getFeePpm() >= 0,
                 "Negative directional fee: " + context);
-        return object("fee_base_msat", policy.getBaseFee(), "fee_rate_milli_msat", policy.getFeePpm());
+        return JsonObject.of("fee_base_msat", policy.getBaseFee(), "fee_rate_milli_msat", policy.getFeePpm());
     }
 
     private static void checkEndpointGraph(UVNode node, UVChannel channel, String source, String destination) {
@@ -103,7 +69,7 @@ public final class JournalCaptureExporter {
         // Opaque public IDs do not encode the opening funder as UV's original channel names do.
         Map<String, UVChannel> opaqueChannels = new TreeMap<>();
         channels.forEach((id, channel) -> {
-            String opaqueId = "jch-" + sha256(id.getBytes(StandardCharsets.UTF_8));
+            String opaqueId = "jch-" + CryptoKit.sha256Hex(id.getBytes(StandardCharsets.UTF_8));
             require(opaqueChannels.putIfAbsent(opaqueId, channel) == null, "Opaque channel ID collision");
         });
         JsonArray publicNodes = new JsonArray();
@@ -126,12 +92,12 @@ public final class JournalCaptureExporter {
                 checkEndpointGraph(node, channel, a, b);
                 checkEndpointGraph(node, channel, b, a);
             }
-            publicChannels.add(object("channel_id", id, "a", a, "b", b, "capacity_sat", capacity,
+            publicChannels.add(JsonObject.of("channel_id", id, "a", a, "b", b, "capacity_sat", capacity,
                     "a_to_b", policy(channel.getPolicy(a), a), "b_to_a", policy(channel.getPolicy(b), b)));
-            truth.add(object("channel_id", id, "balance_a_sat", ba, "balance_b_sat", bb,
+            truth.add(JsonObject.of("channel_id", id, "balance_a_sat", ba, "balance_b_sat", bb,
                     "reserve_sat", channel.getReserve(), "pending_a_sat", 0, "pending_b_sat", 0));
         }
-        String fingerprint = sha256(canonical(object("nodes", publicNodes, "channels", publicChannels)).getBytes(StandardCharsets.UTF_8));
+        String fingerprint = CryptoKit.sha256Hex(Json.canonical(JsonObject.of("nodes", publicNodes, "channels", publicChannels)).getBytes(StandardCharsets.UTF_8));
         return new Records(publicNodes, publicChannels, truth, fingerprint);
     }
 
@@ -139,9 +105,9 @@ public final class JournalCaptureExporter {
         require(network.isPaused(), "Capture barrier not established");
         require(network.getUVNodeList().size() == network.getConfig().bootstrap_nodes, "Bootstrap node count mismatch");
         Records records = validateRecords(new ArrayList<>(network.getUVNodeList().values()));
-        JsonObject publicGraph = object("schema", "journal-a2-public-v1", "topology_id", topologyId,
+        JsonObject publicGraph = JsonObject.of("schema", "journal-a2-public-v1", "topology_id", topologyId,
                 "nodes", records.nodes(), "channels", records.channels(), "provenance", provenance);
-        JsonObject truth = object("schema", "journal-a2-truth-v1", "topology_id", topologyId,
+        JsonObject truth = JsonObject.of("schema", "journal-a2-truth-v1", "topology_id", topologyId,
                 "public_fingerprint", records.fingerprint(), "regime", "O", "draw", 0,
                 "allocation_seed", null, "settled", true, "channels", records.truth());
         return new Capture(publicGraph, truth);

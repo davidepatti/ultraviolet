@@ -22,8 +22,8 @@ public final class SimulationConsistencyTest {
     }
 
     public static void identityAndPersistence(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "ordinary-identities");
-        var restored = JournalTrafficTest.fixture(tmp, "restored-identities");
+        var network = PaymentTrafficTest.fixture(tmp, "ordinary-identities");
+        var restored = PaymentTrafficTest.fixture(tmp, "restored-identities");
         try {
             network.resume();
             var worker = network.getUVNode("a").p2pHandler;
@@ -58,7 +58,7 @@ public final class SimulationConsistencyTest {
     }
 
     public static void queuedCapture(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "queued-capture");
+        var network = PaymentTrafficTest.fixture(tmp, "queued-capture");
         var pool = Executors.newSingleThreadExecutor();
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         try {
@@ -94,7 +94,7 @@ public final class SimulationConsistencyTest {
     }
 
     public static void concurrentBatchBoundary(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "batch-boundary");
+        var network = PaymentTrafficTest.fixture(tmp, "batch-boundary");
         var pool = Executors.newSingleThreadExecutor();
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         try {
@@ -143,7 +143,7 @@ public final class SimulationConsistencyTest {
     }
 
     public static void dseCommands(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "ordinary-dse");
+        var network = PaymentTrafficTest.fixture(tmp, "ordinary-dse");
         try {
             network.resume();
             var route = object("command", "route", "sender", "a", "destination", "d", "amount", 1000, "message", "same");
@@ -169,7 +169,7 @@ public final class SimulationConsistencyTest {
     }
 
     public static void terminalCommands(Path tmp) throws Exception {
-        var network = JournalTrafficTest.fixture(tmp, "terminal-source");
+        var network = PaymentTrafficTest.fixture(tmp, "terminal-source");
         Path initial = tmp.resolve("terminal-in.dat"), output = tmp.resolve("terminal-out.dat"), graph = tmp.resolve("terminal-graph.json");
         String config = network.getConfig().getSourcePath();
         network.saveStatus(initial.toString()); network.shutdown();
@@ -183,7 +183,7 @@ public final class SimulationConsistencyTest {
         process.getOutputStream().write(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)); process.getOutputStream().close();
         if (!process.waitFor(20, TimeUnit.SECONDS)) { process.destroyForcibly(); throw new AssertionError("Terminal commands did not terminate"); }
         check(process.exitValue() == 0 && Files.isRegularFile(graph) && Files.isRegularFile(output), "Terminal failed: " + Files.readString(log));
-        var restored = JournalTrafficTest.fixture(tmp, "terminal-check");
+        var restored = PaymentTrafficTest.fixture(tmp, "terminal-check");
         try {
             check(restored.loadStatus(output.toString()), "Terminal snapshot failed to load");
             var rows = restored.getUVNode("a").getInvoiceReports();

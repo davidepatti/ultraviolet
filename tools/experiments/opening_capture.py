@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""One fresh journal opening capture. No DSE, saved-state load, allocation or ML execution."""
+"""One fresh opening capture. No DSE, saved-state load, allocation or ML execution."""
 
 import argparse
-import hashlib
-import io
 import json
 import re
 import shutil
@@ -12,36 +10,14 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+from capture_files import REPO, canonical, create_json, read, require, sha, source_snapshot
 A2 = REPO.parent / "a2"
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-
-
-def sha(value):
-    return hashlib.sha256(value).hexdigest()
-
-
-def read(path):
-    return json.loads(Path(path).read_text())
-
-
-def create_json(path, value):
-    with Path(path).open("xb") as stream:
-        stream.write(canonical(value) + b"\n")
 
 
 def output_path(a2, purpose, name):
     require(bool(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", name)), "Invalid capture name")
-    require(a2.resolve() == a2 and a2.name == "a2" and a2.parent.name == "gnn-lightning-journal"
-            and (a2 / "configs/study.json").is_file(), "Not the journal A2 workspace")
+    require(a2.resolve() == a2
+            and (a2 / "configs/study.json").is_file(), "Missing or redirected opening study workspace")
     group = a2 / ("validation/captures" if purpose == "acceptance" else "incoming")
     require(group.resolve() == group, "Capture destination redirects through a symlink")
     result = group / name
@@ -81,26 +57,6 @@ def validate_request(request, a2=A2):
                    for r in read(a2 / f"preflight/{stage}-plan.json")["topologies"]]
         require(overrides["seed"] not in planned, "Acceptance seed overlaps the study plan")
     return request
-
-
-def source_snapshot(repo=REPO):
-    paths = sorted((set(repo.glob("src/**/*.java")) | set(repo.glob("tools/journal/java/**/*.java"))) | {repo / "src/aliases.txt", repo / "uv_configs/template.properties",
-                      repo / "uv_configs/four-roles.properties", repo / "uv_configs/structural.properties"}
-                   | set(repo.glob("tools/journal/*.py")))
-    require(all(p.is_file() and not p.is_symlink() for p in paths), "Source symlinks/missing files are unsupported")
-    sources = {p.relative_to(repo).as_posix(): p.read_bytes() for p in paths}
-    manifest = {name: sha(value) for name, value in sources.items()}
-    commit = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
-    dirty = bool(subprocess.check_output(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all"], text=True).strip())
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as stream:
-        for name, value in sources.items():
-            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            entry.compress_type = zipfile.ZIP_DEFLATED
-            stream.writestr(entry, value)
-    return sources, archive.getvalue(), {"schema": "journal-a2-source-v1", "base_commit": commit,
-                                        "dirty": dirty, "files_sha256": manifest,
-                                        "source_tree_sha256": sha(canonical(manifest))}
 
 
 def validate_capture(directory):
@@ -191,7 +147,7 @@ def capture(request, output, javac, java, timeout):
     runtime = output / "runtime"
     (runtime / "src").mkdir(parents=True)
     (runtime / "src/aliases.txt").write_bytes(sources["src/aliases.txt"])
-    with tempfile.TemporaryDirectory(prefix="uv-journal-build-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="uv-opening-build-") as temporary:
         build = Path(temporary)
         for name, value in sources.items():
             target = build / name
@@ -209,7 +165,7 @@ def capture(request, output, javac, java, timeout):
         source["compiled_classes_sha256"] = {p.relative_to(classes).as_posix(): sha(p.read_bytes()) for p in sorted(classes.rglob("*.class"))}
         create_json(output / "source-manifest.json", source)
         with (output / "capture.log").open("w") as log:
-            subprocess.run([java, "-cp", str(classes), "JournalCaptureRunner", request["topology_id"]], cwd=runtime,
+            subprocess.run([java, "-cp", str(classes), "OpeningCaptureRunner", request["topology_id"], str(output)], cwd=runtime,
                            check=True, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
     result = validate_capture(output)
     reject_duplicate(output, result["public_fingerprint"])
@@ -219,6 +175,7 @@ def capture(request, output, javac, java, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--workspace", type=Path, default=A2, help="Opening study root with its configuration and plan")
     parser.add_argument("--request", type=Path)
     parser.add_argument("--name")
     parser.add_argument("--execute", action="store_true")
@@ -232,8 +189,8 @@ def main():
         print(json.dumps(validate_capture(args.validate), indent=2))
         return
     require(args.request and args.name, "Supply --request and --name; default is preview only")
-    request = validate_request(read(args.request))
-    output = output_path(A2, request["purpose"], args.name)
+    request = validate_request(read(args.request), args.workspace.absolute())
+    output = output_path(args.workspace.absolute(), request["purpose"], args.name)
     require(args.java and args.javac and args.timeout > 0, "Existing Java/Javac and positive timeout required")
     if not args.execute:
         print(json.dumps({"status": "preview-only", "output": str(output), "request": request}, indent=2))

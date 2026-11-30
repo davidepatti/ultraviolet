@@ -49,9 +49,9 @@ Use the [historical Traffic Roles producer at `3a3bd8d`](https://github.com/davi
 The experiment launcher uses Python 3 (standard library), Git and Java 24. Run these commands from the repository root. Choose new output directories. Each replay restores the same settled opening, including its balances and fees.
 
 ```sh
-python3 -B tools/journal/role_experiment.py open uv_configs/four-roles.properties /tmp/uv-opening
-python3 -B tools/journal/role_experiment.py replay /tmp/uv-opening /tmp/uv-seq1 --seed 101 --checkpoint early=5 --checkpoint late=10
-python3 -B tools/journal/role_experiment.py replay /tmp/uv-opening /tmp/uv-seq2 --seed 102 --checkpoint early=5 --checkpoint late=10
+python3 -B tools/experiments/role_experiment.py open uv_configs/four-roles.properties /tmp/uv-opening
+python3 -B tools/experiments/role_experiment.py replay /tmp/uv-opening /tmp/uv-seq1 --seed 101 --checkpoint early=5 --checkpoint late=10
+python3 -B tools/experiments/role_experiment.py replay /tmp/uv-opening /tmp/uv-seq2 --seed 102 --checkpoint early=5 --checkpoint late=10
 ```
 
 Each checkpoint argument gives the number of **additional blocks** in that segment. The sample has 100 nodes and a rate of 0.02, so these two segments offer 10 and 20 requests, respectively. Scheduled replay requires an integer number of requests per block. The replay fee budget is the larger of 1,000 sat and 1% of the payment, rounded up. The optional `--timeout` sets the time limit per simulator process in seconds.
