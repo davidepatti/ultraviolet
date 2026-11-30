@@ -1,6 +1,8 @@
 package stats;
 
 import misc.UVConfig;
+import misc.CryptoKit;
+import misc.json.Json;
 import network.*;
 import protocol.UVTimechain;
 import topology.PathFinderFactory;
@@ -23,10 +25,10 @@ public final class InitialS50State {
 
     private static String value(Object o) {
         if(o==null)return "null";
-        if(o instanceof String s)return "String:"+JournalCaptureExporter.canonical(s);
+        if(o instanceof String s)return "String:"+Json.canonical(s);
         if(o instanceof Number || o instanceof Boolean || o instanceof Enum<?>)return o.getClass().getName()+":"+o;
         if(o instanceof Random) {
-            try {var b=new ByteArrayOutputStream();try(var s=new ObjectOutputStream(b)){s.writeObject(o);}return "Random:"+JournalCaptureExporter.sha256(b.toByteArray());}
+            try {var b=new ByteArrayOutputStream();try(var s=new ObjectOutputStream(b)){s.writeObject(o);}return "Random:"+CryptoKit.sha256Hex(b.toByteArray());}
             catch(IOException e){throw new UncheckedIOException(e);}
         }
         if(o instanceof Map<?,?> m){var a=new ArrayList<String>();for(var e:m.entrySet())a.add(value(e.getKey())+"="+value(e.getValue()));Collections.sort(a);return "Map"+a;}
@@ -48,7 +50,7 @@ public final class InitialS50State {
         }
         return o.getClass().getName()+a;
     }
-    public static String digest(Object o){return JournalCaptureExporter.sha256(value(o).getBytes(StandardCharsets.UTF_8));}
+    public static String digest(Object o){return CryptoKit.sha256Hex(value(o).getBytes(StandardCharsets.UTF_8));}
     public static Map<String,Object> describe(UVConfig config,UVTimechain clock,Map<String,UVNode> nodes,Random random,
             String topology,String root,Map<String,Object> receipt){
         var result=new TreeMap<String,Object>();

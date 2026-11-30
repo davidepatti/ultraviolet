@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.TreeMap;
 
 public final class Json {
     private Json() {
@@ -27,6 +29,25 @@ public final class Json {
         StringBuilder builder = new StringBuilder();
         writeValue(builder, value);
         return builder.toString();
+    }
+
+    /** Sort object keys recursively while preserving the order of array elements. */
+    public static String canonical(Object value) {
+        return stringify(sortedKeys(value));
+    }
+
+    private static Object sortedKeys(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            var sorted = new TreeMap<String, Object>();
+            map.forEach((key, item) -> sorted.put((String) key, sortedKeys(item)));
+            return sorted;
+        }
+        if (value instanceof Iterable<?> items) {
+            var ordered = new ArrayList<>();
+            for (Object item : items) ordered.add(sortedKeys(item));
+            return ordered;
+        }
+        return value;
     }
 
     private static void writeValue(StringBuilder builder, Object value) {

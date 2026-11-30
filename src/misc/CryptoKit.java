@@ -95,6 +95,10 @@ public class CryptoKit {
         return Ripemd160.getHash(r);
     }
     /***************************************************************************/
+    public static String sha256Hex(byte[] bytes) {
+        return bytesToHexString(sha256(bytes));
+    }
+
     public static byte[] sha256(byte[] b) {
         MessageDigest digester = null;
         try {
